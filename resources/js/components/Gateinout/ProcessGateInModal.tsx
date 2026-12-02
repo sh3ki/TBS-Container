@@ -423,6 +423,10 @@ export default function ProcessGateInModal({
                                     <Input value={record?.client_name || ''} disabled className="bg-gray-100" />
                                 </div>
                                 <div>
+                                    <Label>Checker</Label>
+                                    <Input value={checkerName} disabled className="bg-gray-100" />
+                                </div>
+                                <div>
                                     <Label>Date Manufactured (mm/yyyy) <span className="text-red-500">*</span></Label>
                                     <div className="relative">
                                         <Input
