@@ -2,14 +2,29 @@
 
 namespace App\Services;
 
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class QueueNotificationService
 {
     public function createForEntry(int $queueEntryId, string $status): void
     {
-        $entry = DB::table('queue_entries')->where('id', $queueEntryId)->first(['id', 'standby_id']);
+        $entry = DB::table('queue_entries')->where('id', $queueEntryId)->first(['id', 'standby_id', 'plate_no', 'completed_at', 'forfeited_at']);
         if (!$entry) return;
+
+        if (in_array($status, ['completed', 'forfeited'], true)) {
+            $eventTime = $status === 'completed' ? $entry->completed_at : $entry->forfeited_at;
+            if ($eventTime) {
+                $normalizedPlate = strtoupper(preg_replace('/[\s-]+/', '', (string) $entry->plate_no) ?? '');
+                DB::table('queue_display_sessions')
+                    ->where('full_access', false)
+                    ->whereRaw("REPLACE(REPLACE(UPPER(plate_no), ' ', ''), '-', '') = ?", [$normalizedPlate])
+                    ->update([
+                        'expires_at' => Carbon::parse($eventTime)->addMinutes(30),
+                        'updated_at' => now(),
+                    ]);
+            }
+        }
 
         $message = null;
         $standbyStatusId = null;
