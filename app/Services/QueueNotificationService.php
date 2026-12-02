@@ -18,23 +18,22 @@ class QueueNotificationService
             $message = DB::table('queue_standby_status')
                 ->where('id', $standbyStatusId)
                 ->where('notification_enabled', true)
-                ->first(['notification_message']);
+                ->first(['notification_title', 'notification_message']);
         } else {
             $message = DB::table('queue_status_messages')
                 ->where('status', $status)
                 ->where('notification_enabled', true)
-                ->first(['notification_message']);
+                ->first(['notification_title', 'notification_message']);
         }
 
         $messageText = trim((string) ($message?->notification_message ?? ''));
         if (!$message || $messageText === '') return;
 
-        $title = (string) (DB::table('app_settings')->where('setting_id', 1)->value('queue_notification_title') ?? '');
         DB::table('queue_notifications')->insert([
             'queue_entry_id' => $queueEntryId,
             'queue_status' => $status,
             'standby_status_id' => $standbyStatusId,
-            'title' => $this->cleanRichText($title),
+            'title' => $this->cleanRichText((string) ($message->notification_title ?? 'Queue Notification')),
             'message' => $messageText,
             'created_at' => now(),
             'updated_at' => now(),
