@@ -76,7 +76,7 @@ function useClock() {
     return now;
 }
 
-function QueuePanel({ title, direction, entries, kind, servingCapacity = 0, now, greenServing, onEntryClick }: { title: string; direction?: 'IN' | 'OUT'; entries: QueueEntry[]; kind: 'waiting' | 'serving'; servingCapacity?: number; now: Date; greenServing: boolean; onEntryClick?: (entry: QueueEntry) => void }) {
+function QueuePanel({ title, direction, entries, kind, servingCapacity = 0, now, greenServing, onEntryClick, onNotificationClick, visiblePlateNo, notificationCount = 0 }: { title: string; direction?: 'IN' | 'OUT'; entries: QueueEntry[]; kind: 'waiting' | 'serving'; servingCapacity?: number; now: Date; greenServing: boolean; onEntryClick?: (entry: QueueEntry) => void; onNotificationClick?: () => void; visiblePlateNo?: string; notificationCount?: number }) {
     const serving = kind === 'serving';
     const servingInEntries = entries.filter((entry) => entry.direction === 'IN');
     const servingOutEntries = entries.filter((entry) => entry.direction === 'OUT');
@@ -107,7 +107,8 @@ function QueuePanel({ title, direction, entries, kind, servingCapacity = 0, now,
                     const activeColor = activeStatus || isStandby ? activeQueueRuntimeColor(entry, now) : undefined;
                     const pulseClass = entry.status === 'calling' ? 'queue-calling-pulse' : entry.status === 'floating' || entry.status === 'standby' ? 'queue-floating-pulse' : '';
                     const isFloating = entry.status === 'floating';
-                    return <article key={entry.id} onClick={() => onEntryClick?.(entry)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onEntryClick?.(entry); }} role={onEntryClick ? 'button' : undefined} tabIndex={onEntryClick ? 0 : undefined} style={serving ? { ...servingCardColors(entry.serving_at, now, greenServing), gridColumn: entry.direction === 'OUT' ? 2 : 1, gridRow: (entry.direction === 'OUT' ? servingOutEntries : servingInEntries).indexOf(entry) + 1 } : isStandby ? { backgroundColor: '#FEFCE8', borderColor: '#FACC15', color: '#854D0E' } : isFloating ? { backgroundColor: '#FFF7ED', borderColor: '#FDBA74', color: '#9A3412' } : activeStatus ? activeQueueCardColors() : undefined} className={`flex items-center gap-3 rounded-xl border px-3 py-3 sm:gap-4 sm:px-4 ${pulseClass} ${serving ? 'queue-serving-card' : isStandby ? 'border-yellow-300 bg-yellow-50' : isFloating ? 'border-orange-300 bg-orange-50' : activeStatus ? 'border-blue-200 bg-blue-50' : 'border-[#dfe3e8] bg-[#f8f9fa]'} ${onEntryClick ? 'cursor-pointer transition hover:brightness-95' : ''}`}>
+                    const isAuthenticatedPlate = Boolean(visiblePlateNo) && normalizePlate(entry.plate_no) === visiblePlateNo;
+                    return <article data-queue-authenticated-plate={isAuthenticatedPlate ? 'true' : undefined} key={entry.id} onClick={() => { onEntryClick?.(entry); if (isAuthenticatedPlate) onNotificationClick?.(); }} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { onEntryClick?.(entry); if (isAuthenticatedPlate) onNotificationClick?.(); } }} role={onEntryClick || isAuthenticatedPlate ? 'button' : undefined} tabIndex={onEntryClick || isAuthenticatedPlate ? 0 : undefined} style={serving ? { ...servingCardColors(entry.serving_at, now, greenServing), gridColumn: entry.direction === 'OUT' ? 2 : 1, gridRow: (entry.direction === 'OUT' ? servingOutEntries : servingInEntries).indexOf(entry) + 1 } : isStandby ? { backgroundColor: '#FEFCE8', borderColor: '#FACC15', color: '#854D0E' } : isFloating ? { backgroundColor: '#FFF7ED', borderColor: '#FDBA74', color: '#9A3412' } : activeStatus ? activeQueueCardColors() : undefined} className={`flex items-center gap-3 rounded-xl border px-3 py-3 sm:gap-4 sm:px-4 ${pulseClass} ${serving ? 'queue-serving-card' : isStandby ? 'border-yellow-300 bg-yellow-50' : isFloating ? 'border-orange-300 bg-orange-50' : activeStatus ? 'border-blue-200 bg-blue-50' : 'border-[#dfe3e8] bg-[#f8f9fa]'} ${onEntryClick || isAuthenticatedPlate ? 'cursor-pointer transition hover:brightness-95' : ''}`}>
                         <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-lg sm:h-12 sm:w-12 sm:text-xl ${serving ? '' : isStandby ? 'bg-yellow-400 text-yellow-950' : isFloating ? 'bg-orange-500 text-white' : activeStatus ? 'bg-[#3E9AF4] text-white' : 'bg-[#e5e8ec] text-[#536170]'}`} style={{ fontWeight: 900, ...(serving ? servingAccentColors(entry.serving_at, now, greenServing) : {}) }}>
                             {serving ? <Truck className="h-7 w-7" /> : entry.status === 'standby' ? <Pause className="h-6 w-6 text-white" /> : entry.status === 'calling' ? <Megaphone className="h-6 w-6" /> : entry.status === 'floating' ? <RotateCw className="h-6 w-6" /> : String(entry.waiting_number ?? index + 1).padStart(2, '0')}
                         </div>
@@ -118,9 +119,15 @@ function QueuePanel({ title, direction, entries, kind, servingCapacity = 0, now,
                                 {isStandby && entry.standby_code && <span className="rounded-md bg-yellow-100 px-2 py-0.5 text-[11px] font-black tracking-wide text-yellow-800">{entry.standby_code}</span>}
                             </p>
                         </div>
-                        <div className="flex shrink-0 flex-col items-center gap-1">
-                            <span className={`rounded-md px-3 py-1.5 text-sm font-black tracking-wide ${serving ? '' : isStandby ? 'bg-yellow-100 text-yellow-800' : isFloating ? 'bg-orange-100 text-orange-700' : activeStatus ? 'bg-blue-100 text-blue-700' : 'bg-[#e5e8ec] text-[#536170]'}`} style={serving ? servingAccentColors(entry.serving_at, now, greenServing) : undefined}>{entry.direction ?? direction}</span>
-                            <span className="text-xs font-black tracking-wide" style={{ color: serving ? servingAccentColors(entry.serving_at, now, greenServing).color : isStandby ? '#A16207' : isFloating ? '#C2410C' : activeStatus ? '#1D4ED8' : '#536170' }}>{queueSizeType(entry)}</span>
+                        <div className="flex shrink-0 items-center gap-2">
+                            {isAuthenticatedPlate && <span className={`relative rounded-md p-0 ${notificationCount > 0 ? 'queue-notification-shake' : ''}`} aria-label={`${notificationCount} notifications`}>
+                                <Bell className="h-5 w-5 fill-current text-[#3E9AF4]" strokeWidth={2.5} />
+                                {notificationCount > 0 && <span className="absolute -right-1 -top-1 flex h-3 min-w-3 items-center justify-center rounded-full bg-red-600 px-0.5 text-[7px] font-black leading-none text-white ring-1 ring-[#3E9AF4]">{notificationCount > 99 ? '99+' : notificationCount}</span>}
+                            </span>}
+                            <div className="flex flex-col items-center gap-1">
+                                <span className={`rounded-md px-3 py-1.5 text-sm font-black tracking-wide ${serving ? '' : isStandby ? 'bg-yellow-100 text-yellow-800' : isFloating ? 'bg-orange-100 text-orange-700' : activeStatus ? 'bg-blue-100 text-blue-700' : 'bg-[#e5e8ec] text-[#536170]'}`} style={serving ? servingAccentColors(entry.serving_at, now, greenServing) : undefined}>{entry.direction ?? direction}</span>
+                                <span className="text-xs font-black tracking-wide" style={{ color: serving ? servingAccentColors(entry.serving_at, now, greenServing).color : isStandby ? '#A16207' : isFloating ? '#C2410C' : activeStatus ? '#1D4ED8' : '#536170' }}>{queueSizeType(entry)}</span>
+                            </div>
                         </div>
                     </article>;
                 })}
@@ -134,6 +141,9 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
     const [queue, setQueue] = useState<QueueData>(emptyQueue);
     const [servingCapacity, setServingCapacity] = useState(0);
     const [rulesOpen, setRulesOpen] = useState(showRulesModal);
+    const [tutorialStep, setTutorialStep] = useState<number | null>(null);
+    const [tutorialTarget, setTutorialTarget] = useState<DOMRect | null>(null);
+    const [isFirstWalkthrough, setIsFirstWalkthrough] = useState(true);
     const [advisoryLanguage, setAdvisoryLanguage] = useState<'en' | 'tl'>('en');
     const [selectedEntry, setSelectedEntry] = useState<QueueEntry | null>(null);
     const [entryDetails, setEntryDetails] = useState<QueueEntryDetails | null>(null);
@@ -151,6 +161,30 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
     const mobileDatePart = (type: string) => mobileDateParts.find((part) => part.type === type)?.value ?? '';
     const mobileDate = `${mobileDatePart('weekday').toUpperCase()}, ${mobileDatePart('month')}-${mobileDatePart('day')}-${mobileDatePart('year')}`;
     const normalizedVisiblePlate = normalizePlate(visiblePlateNo);
+    const walkthroughStorageKey = normalizedVisiblePlate ? `tbs_queue_walkthrough_completed:${normalizedVisiblePlate}` : null;
+    useEffect(() => {
+        if (!walkthroughStorageKey || typeof window === 'undefined') return;
+        setIsFirstWalkthrough(window.sessionStorage.getItem(walkthroughStorageKey) !== '1');
+    }, [walkthroughStorageKey]);
+    const tutorialTooltipLeft = tutorialTarget ? Math.max(16, Math.min(window.innerWidth - 336, tutorialTarget.left + (tutorialTarget.width / 2) - 160)) : 16;
+    const tutorialTooltipArrowLeft = tutorialTarget ? Math.max(20, Math.min(300, tutorialTarget.left + (tutorialTarget.width / 2) - tutorialTooltipLeft - 8)) : 160;
+
+    useEffect(() => {
+        if (!tutorialStep) {
+            setTutorialTarget(null);
+            return;
+        }
+        const updateTarget = () => {
+            const selector = tutorialStep === 1 ? '[data-queue-notification-bell="true"]' : '[data-queue-authenticated-plate="true"]';
+            const element = document.querySelector<HTMLElement>(selector);
+            if (!element) return;
+            element.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            window.requestAnimationFrame(() => setTutorialTarget(element.getBoundingClientRect()));
+        };
+        updateTarget();
+        window.addEventListener('resize', updateTarget);
+        return () => window.removeEventListener('resize', updateTarget);
+    }, [tutorialStep, visiblePlateNo, queue]);
     const displayNotificationCount = notificationCount;
 
     const loadNotifications = async (resetExpansion = false) => {
@@ -190,6 +224,27 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
             date: `${part('month').toUpperCase()} ${part('day')}, ${part('year')}`,
             time: `${part('hour')}:${part('minute')} ${part('dayPeriod')}`,
         };
+    };
+
+    const openNotifications = (completeWalkthrough = false) => {
+        if (!showNotifications) return;
+        setTutorialStep(null);
+        if (completeWalkthrough && walkthroughStorageKey && typeof window !== 'undefined') {
+            window.sessionStorage.setItem(walkthroughStorageKey, '1');
+            setIsFirstWalkthrough(false);
+        }
+        notificationsOpenRef.current = true;
+        setNotificationsOpen(true);
+        loadNotifications(true);
+    };
+
+    const dismissRulesAndStartTutorial = () => {
+        if (!allowRulesDismiss) return;
+        setRulesOpen(false);
+        if (showNotifications) {
+            setIsFirstWalkthrough(walkthroughStorageKey && typeof window !== 'undefined' ? window.sessionStorage.getItem(walkthroughStorageKey) !== '1' : true);
+            window.setTimeout(() => setTutorialStep(1), 500);
+        }
     };
 
     const notificationStatusIcon = (status?: string | null) => {
@@ -270,12 +325,12 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                     </div>
                     <div className="hidden shrink-0 items-center px-3 py-2 text-base uppercase tracking-wider text-white md:flex lg:text-2xl" style={{ fontWeight: 900 }}><BellRing className="mr-2 h-5 w-5 fill-current" />Live Truck Queue</div>
                     <div className="flex shrink-0 items-center gap-2 sm:gap-4">
-                        <div className="text-right">
+                        <div className="hidden text-right sm:block">
                             <div className="text-lg leading-tight tabular-nums sm:text-4xl" style={{ fontWeight: 900 }}>{time}</div>
                             <div className="text-[9px] leading-tight text-white/95 sm:hidden" style={{ fontWeight: 900 }}>{mobileDate}</div>
                             <div className="hidden text-white/95 sm:block sm:text-xl" style={{ fontWeight: 900 }}>{date}</div>
                         </div>
-                        {showNotifications && <button type="button" onClick={() => { notificationsOpenRef.current = true; setNotificationsOpen(true); loadNotifications(true); }} className={`relative rounded-md p-0 ${displayNotificationCount > 0 ? 'queue-notification-shake' : ''}`} aria-label={`Open ${displayNotificationCount} queue notifications`}>
+                        {showNotifications && <button data-queue-notification-bell="true" type="button" onClick={openNotifications} className={`relative rounded-md p-0 ${displayNotificationCount > 0 ? 'queue-notification-shake' : ''}`} aria-label={`Open ${displayNotificationCount} queue notifications`}>
                             <Bell className="h-5 w-5 fill-current sm:h-7 sm:w-7" strokeWidth={2.5} />
                             {displayNotificationCount > 0 && <span className="absolute -right-1 -top-1 flex h-3 min-w-3 items-center justify-center rounded-full bg-red-600 px-0.5 text-[7px] font-black leading-none text-white ring-1 ring-[#3E9AF4] sm:-right-1.5 sm:-top-1.5" aria-label={`${displayNotificationCount} notifications`}>
                                 {displayNotificationCount > 99 ? '99+' : displayNotificationCount}
@@ -286,9 +341,9 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
 
                 <div className="queue-page-content flex min-h-0 w-full flex-1 flex-col gap-4 overflow-y-auto p-3 sm:gap-5 sm:p-6 lg:p-8" style={{ color: '#202a35', boxSizing: 'border-box' }}>
                     <div className="queue-grid grid min-h-0 gap-3 md:gap-4">
-                        <QueuePanel title="WAITING" direction="IN" entries={showAll ? queue.waiting_in : filterWaitingEntries(queue.waiting_in, normalizedVisiblePlate)} kind="waiting" now={now} greenServing={greenServing} onEntryClick={interactive ? openEntryDetails : undefined} />
-                        <QueuePanel title="WAITING" direction="OUT" entries={showAll ? queue.waiting_out : filterWaitingEntries(queue.waiting_out, normalizedVisiblePlate)} kind="waiting" now={now} greenServing={greenServing} onEntryClick={interactive ? openEntryDetails : undefined} />
-                        <QueuePanel title="SERVING" entries={queue.serving} kind="serving" servingCapacity={servingCapacity} now={now} greenServing={greenServing} onEntryClick={interactive ? openEntryDetails : undefined} />
+                        <QueuePanel title="WAITING" direction="IN" entries={showAll ? queue.waiting_in : filterWaitingEntries(queue.waiting_in, normalizedVisiblePlate)} kind="waiting" now={now} greenServing={greenServing} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} />
+                        <QueuePanel title="WAITING" direction="OUT" entries={showAll ? queue.waiting_out : filterWaitingEntries(queue.waiting_out, normalizedVisiblePlate)} kind="waiting" now={now} greenServing={greenServing} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} />
+                        <QueuePanel title="SERVING" entries={queue.serving} kind="serving" servingCapacity={servingCapacity} now={now} greenServing={greenServing} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} />
                     </div>
 
                     <aside className="queue-driver-notice flex shrink-0 items-start gap-3 rounded-xl border border-[#d8dde3] px-4 py-3 shadow-sm sm:items-center sm:px-5" style={{ backgroundColor: '#FFFFFF', color: '#31393C' }}>
@@ -301,6 +356,53 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                     </aside>
                 </div>
             </main>
+            {tutorialStep && tutorialTarget && (
+                <>
+                    <svg className="pointer-events-auto fixed inset-0 z-[60] h-full w-full" aria-hidden="true">
+                        <defs>
+                            <mask id="queue-tutorial-mask">
+                                <rect width="100%" height="100%" fill="white" />
+                                <rect
+                                    x={Math.max(0, tutorialTarget.left - (tutorialStep === 1 ? 18 : 12))}
+                                    y={Math.max(0, tutorialTarget.top - (tutorialStep === 1 ? 18 : 12))}
+                                    width={tutorialTarget.width + (tutorialStep === 1 ? 36 : 24)}
+                                    height={tutorialTarget.height + (tutorialStep === 1 ? 36 : 24)}
+                                    rx={tutorialStep === 1 ? Math.max(tutorialTarget.width, tutorialTarget.height) / 2 + 18 : 18}
+                                    fill="black"
+                                />
+                            </mask>
+                        </defs>
+                        <rect width="100%" height="100%" fill="rgba(0,0,0,.55)" mask="url(#queue-tutorial-mask)" />
+                    </svg>
+                    <div
+                        className="fixed z-[61]"
+                        style={{ top: tutorialTarget.top - (tutorialStep === 1 ? 18 : 12), left: tutorialTarget.left - (tutorialStep === 1 ? 18 : 12), width: tutorialTarget.width + (tutorialStep === 1 ? 36 : 24), height: tutorialTarget.height + (tutorialStep === 1 ? 36 : 24), borderRadius: tutorialStep === 1 ? '9999px' : '18px' }}
+                        onClick={(event) => {
+                            event.stopPropagation();
+                            if (tutorialStep === 2) openNotifications(true);
+                            if (tutorialStep === 1 && !isFirstWalkthrough) openNotifications();
+                        }}
+                        role={tutorialStep === 2 || (tutorialStep === 1 && !isFirstWalkthrough) ? 'button' : undefined}
+                        tabIndex={tutorialStep === 2 || (tutorialStep === 1 && !isFirstWalkthrough) ? 0 : -1}
+                        aria-label={tutorialStep === 2 ? 'Open notifications for this plate' : tutorialStep === 1 && !isFirstWalkthrough ? 'Open notifications' : undefined}
+                    />
+                    <div
+                        className="fixed z-[62] w-[calc(100%-2rem)] max-w-xs rounded-2xl bg-white p-4 text-center shadow-2xl"
+                        style={{
+                            top: tutorialStep === 1 ? Math.min(window.innerHeight - 190, tutorialTarget.bottom + 14) : Math.max(16, tutorialTarget.top - 175),
+                            left: tutorialTooltipLeft,
+                        }}
+                        role="dialog"
+                        aria-label="Queue notification tutorial"
+                    >
+                        <span className={`absolute h-4 w-4 rotate-45 bg-white ${tutorialStep === 1 ? '-top-2 right-7' : '-bottom-2'}`} style={tutorialStep === 1 ? undefined : { left: tutorialTooltipArrowLeft }} />
+                        {tutorialStep === 1 && !isFirstWalkthrough && <button type="button" onClick={() => setTutorialStep(null)} className="absolute right-3 top-3 rounded-lg p-1 text-[#68737b] hover:bg-gray-100" aria-label="Close notification guide"><X className="h-4 w-4" /></button>}
+                        <p className="text-lg font-black text-[#202a35]">{tutorialStep === 1 && !isFirstWalkthrough ? 'Your Notifications' : tutorialStep === 1 ? 'Your notifications' : 'Open your notifications'}</p>
+                        <p className="mt-2 text-sm leading-6 text-[#68737b]">{tutorialStep === 1 && !isFirstWalkthrough ? "Be sure to check your truck's notifications regularly to stay informed." : tutorialStep === 1 ? "Click the bell icon to see your truck's notifications and updates. Please check them regularly to stay informed." : 'Click your plate number box to open its notifications.'}</p>
+                        {tutorialStep === 1 && isFirstWalkthrough && <button type="button" onClick={() => setTutorialStep(2)} className="mt-4 rounded-lg bg-[#3E9AF4] px-6 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#2785dc]">Next</button>}
+                    </div>
+                </>
+            )}
             {showNotifications && notificationsOpen && (
                 <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 px-4 py-6" role="dialog" aria-modal="true" aria-labelledby="queue-notifications-title">
                     <div className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" style={{ color: '#202a35' }}>
@@ -396,7 +498,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                                 <button type="button" role="tab" aria-selected={advisoryLanguage === 'en'} onClick={() => setAdvisoryLanguage('en')} className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${advisoryLanguage === 'en' ? 'bg-white text-[#3E9AF4] shadow-sm' : 'text-[#68737b]'}`}>English</button>
                                 <button type="button" role="tab" aria-selected={advisoryLanguage === 'tl'} onClick={() => setAdvisoryLanguage('tl')} className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${advisoryLanguage === 'tl' ? 'bg-white text-[#3E9AF4] shadow-sm' : 'text-[#68737b]'}`}>Tagalog</button>
                             </div>
-                            <button type="button" onClick={allowRulesDismiss ? () => setRulesOpen(false) : undefined} className="rounded-lg bg-[#3E9AF4] px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#2785dc]">I UNDERSTAND</button>
+                            <button type="button" onClick={dismissRulesAndStartTutorial} className="rounded-lg bg-[#3E9AF4] px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#2785dc]">I UNDERSTAND</button>
                         </div>
                     </div>
                 </div>
