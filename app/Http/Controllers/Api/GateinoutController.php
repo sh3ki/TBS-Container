@@ -7,6 +7,7 @@ use App\Models\PreInventory;
 use App\Exceptions\BookingLookupException;
 use App\Services\BookingSystemService;
 use App\Services\SmsService;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
@@ -749,6 +750,15 @@ class GateinoutController extends Controller
             'completed_at' => $completedAt,
             'updated_at' => $completedAt,
         ]);
+
+        $normalizedPlate = strtoupper(preg_replace('/[\s-]+/', '', (string) $entry->plate_no) ?? '');
+        DB::table('queue_display_sessions')
+            ->where('full_access', false)
+            ->whereRaw("REPLACE(REPLACE(UPPER(plate_no), ' ', ''), '-', '') = ?", [$normalizedPlate])
+            ->update([
+                'expires_at' => Carbon::parse($completedAt)->addMinutes(30),
+                'updated_at' => now(),
+            ]);
 
         if ($wasServing) {
             $remaining = DB::table('queue_entries')
