@@ -986,6 +986,11 @@ export default function ProcessGateOutModal({
                             </div>
 
                             <div>
+                                <Label>Checker</Label>
+                                <Input value={checkerName} disabled className="bg-gray-50" />
+                            </div>
+
+                            <div>
                                 <div className="flex items-center justify-between gap-2"><Label>Hauler <span className="text-red-500">*</span></Label><span className="text-xs text-gray-500">EX: NJM, GOLINK, AIT, MMLRR</span></div>
                                 <Input
                                     data-history-key="gateinout.hauler"
