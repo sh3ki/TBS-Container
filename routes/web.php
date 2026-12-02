@@ -176,22 +176,26 @@ Route::middleware(['auth'])->group(function () {
         $settings = DB::table('app_settings')->where('setting_id', 1)->first();
         $queueStatusMessages = DB::table('queue_status_messages')
             ->orderByRaw("FIELD(status, 'waiting', 'calling', 'arrived', 'floating', 'serving', 'completed', 'forfeited')")
-            ->get(['id', 'status', 'message', 'enabled'])
+            ->get(['id', 'status', 'message', 'enabled', 'notification_message', 'notification_enabled'])
             ->map(fn ($message) => [
                 'id' => (int) $message->id,
                 'status' => (string) $message->status,
                 'message' => (string) $message->message,
                 'enabled' => (bool) $message->enabled,
+                'notification_message' => (string) ($message->notification_message ?? ''),
+                'notification_enabled' => (bool) ($message->notification_enabled ?? false),
             ])->values()->all();
         $standbyStatusMessages = DB::table('queue_standby_status')
             ->orderBy('code')
-            ->get(['id', 'code', 'name', 'message', 'enabled'])
+            ->get(['id', 'code', 'name', 'message', 'enabled', 'notification_message', 'notification_enabled'])
             ->map(fn ($status) => [
                 'id' => (int) $status->id,
                 'code' => (string) $status->code,
                 'name' => (string) $status->name,
                 'message' => (string) $status->message,
                 'enabled' => (bool) $status->enabled,
+                'notification_message' => (string) ($status->notification_message ?? ''),
+                'notification_enabled' => (bool) ($status->notification_enabled ?? false),
             ])->values()->all();
         $clients = DB::table('clients')
             ->orderBy('client_name')
@@ -230,6 +234,7 @@ Route::middleware(['auth'])->group(function () {
                 'floating_expiration_minutes' => $settings?->floating_expiration_minutes !== null ? (int) $settings->floating_expiration_minutes : null,
                 'queue_status_messages' => $queueStatusMessages,
                 'standby_status_messages' => $standbyStatusMessages,
+                'queue_notification_title' => (string) ($settings?->queue_notification_title ?? ''),
                 'queue_internal_password_configured' => filled($settings?->queue_internal_password),
                 'queue_internal_password' => $decryptSetting($settings?->queue_internal_password),
                 'dmr_time' => (string) ($settings?->dmr_time ?? ''),
@@ -269,7 +274,7 @@ Route::middleware(['auth'])->group(function () {
 
     Route::put('/app-settings', function (Request $request, AuditService $auditService) {
         $rules = [
-            'section' => ['required', 'string', 'in:docs_fee,queue,booking_credentials,dmr,utilization,smtp,sms'],
+            'section' => ['required', 'string', 'in:docs_fee,queue,queue_notifications,booking_credentials,dmr,utilization,smtp,sms'],
             'hauler_exceptions' => ['nullable', 'string', 'max:5000'],
             'docs_fee_client_ids' => ['sometimes', 'array'],
             'docs_fee_client_ids.*' => ['integer', 'exists:clients,c_id'],
@@ -304,10 +309,15 @@ Route::middleware(['auth'])->group(function () {
             'queue_status_messages.*.id' => ['required', 'integer', 'exists:queue_status_messages,id'],
             'queue_status_messages.*.message' => ['required', 'string', 'max:100000'],
             'queue_status_messages.*.enabled' => ['required', 'boolean'],
+            'queue_status_messages.*.notification_message' => ['nullable', 'string', 'max:100000'],
+            'queue_status_messages.*.notification_enabled' => ['required', 'boolean'],
             'standby_status_messages' => ['sometimes', 'array'],
             'standby_status_messages.*.id' => ['required', 'integer', 'exists:queue_standby_status,id'],
             'standby_status_messages.*.message' => ['required', 'string', 'max:100000'],
             'standby_status_messages.*.enabled' => ['required', 'boolean'],
+            'standby_status_messages.*.notification_message' => ['nullable', 'string', 'max:100000'],
+            'standby_status_messages.*.notification_enabled' => ['required', 'boolean'],
+            'queue_notification_title' => ['nullable', 'string', 'max:100000'],
             'booking_system_url' => ['required_if:section,booking_credentials', 'url', 'max:2048'],
             'booking_system_login_url' => ['nullable', 'url', 'max:2048'],
             'booking_system_username' => ['required_if:section,booking_credentials', 'string', 'max:255'],
@@ -441,6 +451,29 @@ Route::middleware(['auth'])->group(function () {
             DB::table('app_settings')->where('setting_id', 1)->update($updates);
 
             return response()->json(['message' => 'SMS settings updated successfully.']);
+        }
+
+        if ($validated['section'] === 'queue_notifications') {
+            DB::table('app_settings')->where('setting_id', 1)->update([
+                'queue_notification_title' => $validated['queue_notification_title'] ?? null,
+                'updated_at' => now(),
+            ]);
+
+            foreach ($validated['queue_status_messages'] ?? [] as $message) {
+                DB::table('queue_status_messages')->where('id', $message['id'])->update([
+                    'notification_message' => $message['notification_message'] ?? null,
+                    'notification_enabled' => (bool) $message['notification_enabled'],
+                ]);
+            }
+            foreach ($validated['standby_status_messages'] ?? [] as $message) {
+                DB::table('queue_standby_status')->where('id', $message['id'])->update([
+                    'notification_message' => $message['notification_message'] ?? null,
+                    'notification_enabled' => (bool) $message['notification_enabled'],
+                    'updated_at' => now(),
+                ]);
+            }
+
+            return response()->json(['message' => 'Queue truck notification settings updated successfully.']);
         }
 
         if ($validated['section'] === 'booking_credentials') {
