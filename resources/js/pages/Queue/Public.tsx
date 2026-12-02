@@ -32,6 +32,10 @@ export default function QueuePublic() {
         try {
             const response = await axios.post('/api/queue/login', { plate_no: plateNo.trim().toUpperCase().replace(/[\s-]+/g, '') });
             if (response.data.authenticated === true) {
+                if (response.data.full_access !== true) {
+                    const sessionPlate = String(response.data.plate_no ?? '').replace(/[\s-]+/g, '').toUpperCase();
+                    sessionStorage.removeItem(`tbs_queue_walkthrough_completed:${sessionPlate}`);
+                }
                 setAuthenticated(true);
                 setAuthenticatedPlate(String(response.data.plate_no ?? '').replace(/[\s-]+/g, '').toUpperCase());
                 setFullAccess(response.data.full_access === true);
