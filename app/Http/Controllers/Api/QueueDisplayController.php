@@ -48,7 +48,7 @@ class QueueDisplayController extends Controller
             ->orderByDesc('updated_at')
             ->first(['id', 'plate_no']);
 
-        if (!$fullAccess && !$entry) return response()->json(['message' => 'Enter an active plate number or the Queue password.'], 422);
+        if (!$fullAccess && !$entry) return response()->json(['message' => 'Enter an active plate number.'], 422);
 
         $rawToken = Str::random(64);
         $now = Carbon::now();
@@ -77,6 +77,40 @@ class QueueDisplayController extends Controller
         }
 
         return response()->json(['authenticated' => false])->withoutCookie(self::COOKIE);
+    }
+
+    public function notifications(Request $request)
+    {
+        $session = $this->findSession($request);
+        if (!$session) return response()->json(['message' => 'Queue access session expired.'], 401);
+        if ($session->full_access || !filled($session->plate_no)) {
+            return response()->json(['success' => true, 'data' => [], 'count' => 0]);
+        }
+
+        $plateNo = strtoupper(preg_replace('/[\s-]+/', '', (string) $session->plate_no) ?? '');
+        $query = DB::table('queue_notifications')
+            ->join('queue_entries', 'queue_entries.id', '=', 'queue_notifications.queue_entry_id')
+            ->leftJoin('queue_standby_status', 'queue_standby_status.id', '=', 'queue_notifications.standby_status_id')
+            ->whereRaw("REPLACE(REPLACE(UPPER(queue_entries.plate_no), ' ', ''), '-', '') = ?", [$plateNo]);
+
+        $count = (clone $query)->count();
+        $notifications = $query->orderByDesc('queue_notifications.created_at')
+            ->limit(100)
+            ->get([
+                'queue_notifications.id',
+                'queue_notifications.title',
+                'queue_notifications.message',
+                'queue_notifications.queue_status',
+                'queue_notifications.created_at',
+                'queue_standby_status.code as standby_code',
+            ]);
+
+        DB::table('queue_display_sessions')->where('id', $session->id)->update([
+            'last_used_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return response()->json(['success' => true, 'data' => $notifications, 'count' => (int) $count]);
     }
 
     private function findSession(Request $request): ?object
