@@ -25,6 +25,21 @@
         width: 100%;
     }
 
+    .queue-notification-shake {
+        transform-origin: top center;
+        animation: queue-notification-shake 2s ease-in-out infinite;
+    }
+
+    @keyframes queue-notification-shake {
+        0%, 50%, 100% { transform: rotate(0deg); }
+        5%, 15%, 25%, 35%, 45% { transform: rotate(7deg); }
+        10%, 20%, 30%, 40% { transform: rotate(-7deg); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .queue-notification-shake { animation: none; }
+    }
+
     @media (max-width: 767px) {
         .queue-serving-content {
             min-width: 0;
