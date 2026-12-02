@@ -47,6 +47,8 @@ interface QueueStatusMessage {
     status: string;
     message: string;
     enabled: boolean;
+    notification_message?: string;
+    notification_enabled?: boolean;
 }
 
 interface StandbyStatusMessage {
@@ -55,6 +57,8 @@ interface StandbyStatusMessage {
     name: string;
     message: string;
     enabled: boolean;
+    notification_message?: string;
+    notification_enabled?: boolean;
 }
 
 type DocsFeeRate = { storage_fee: number; handling_fee: number; docs_fee: number };
@@ -87,6 +91,7 @@ interface AppSettingsProps {
         floating_expiration_minutes: number | null;
         queue_status_messages: QueueStatusMessage[];
         standby_status_messages: StandbyStatusMessage[];
+        queue_notification_title: string;
         queue_internal_password_configured: boolean;
         queue_internal_password: string;
         dmr_time: string;
@@ -220,6 +225,11 @@ export default function AppSettings({ settings, clients }: AppSettingsProps) {
         useState(false);
     const [standbyStatusMessagesOpen, setStandbyStatusMessagesOpen] =
         useState(false);
+    const [queueNotificationTitle, setQueueNotificationTitle] = useState(settings.queue_notification_title);
+    const [queueNotificationStatusMessages, setQueueNotificationStatusMessages] = useState<QueueStatusMessage[]>(() => settings.queue_status_messages.map((message) => ({ ...message, notification_message: message.notification_message ?? '', notification_enabled: message.notification_enabled ?? false })));
+    const [queueNotificationStandbyMessages, setQueueNotificationStandbyMessages] = useState<StandbyStatusMessage[]>(() => settings.standby_status_messages.map((message) => ({ ...message, notification_message: message.notification_message ?? '', notification_enabled: message.notification_enabled ?? false })));
+    const [queueNotificationStatusMessagesOpen, setQueueNotificationStatusMessagesOpen] = useState(false);
+    const [queueNotificationStandbyMessagesOpen, setQueueNotificationStandbyMessagesOpen] = useState(false);
     const [queueInternalPassword, setQueueInternalPassword] = useState(
         settings.queue_internal_password.toUpperCase(),
     );
@@ -325,6 +335,7 @@ export default function AppSettings({ settings, clients }: AppSettingsProps) {
         | 'booking'
         | 'smtp'
         | 'sms'
+        | 'queue_notifications'
         | 'dmr'
         | 'utilization'
         | null
@@ -622,6 +633,24 @@ export default function AppSettings({ settings, clients }: AppSettingsProps) {
         } catch (exception) {
             console.error('Failed to update SMS settings:', exception);
             error('Please check the SMS and SMSGate settings.');
+        } finally {
+            setSaving(null);
+        }
+    };
+
+    const saveQueueNotificationSettings = async () => {
+        setSaving('queue_notifications');
+        try {
+            const response = await axios.put('/app-settings', {
+                section: 'queue_notifications',
+                queue_notification_title: queueNotificationTitle || null,
+                queue_status_messages: queueNotificationStatusMessages,
+                standby_status_messages: queueNotificationStandbyMessages,
+            });
+            success(response.data.message || 'Queue truck notification settings updated successfully.');
+        } catch (exception) {
+            console.error('Failed to update queue truck notification settings:', exception);
+            error('Please check the queue truck notification settings.');
         } finally {
             setSaving(null);
         }
@@ -1182,6 +1211,56 @@ export default function AppSettings({ settings, clients }: AppSettingsProps) {
 
                     {settingsRightColumn &&
                         createPortal(
+                            <>
+                            <ModernCard
+                                title="Notification Queue Truck settings"
+                                subtitle="Configure queue notifications shown to each truck plate"
+                                icon={<Settings className="h-5 w-5 text-white" />}
+                            >
+                                <div className="grid max-w-4xl gap-4">
+                                    <div>
+                                        <Label htmlFor="queue-notification-title" className="text-sm font-semibold text-gray-900">TITLE</Label>
+                                        <RichTextEditor value={queueNotificationTitle} onChange={setQueueNotificationTitle} placeholder="Enter notification title..." minHeight="90px" />
+                                    </div>
+                                    <div className="border-t border-gray-200 pt-4">
+                                        <button type="button" onClick={() => setQueueNotificationStatusMessagesOpen((open) => !open)} className="flex w-full items-center justify-between text-left" aria-expanded={queueNotificationStatusMessagesOpen}>
+                                            <span className="text-lg font-bold text-gray-900">Queue Status Message</span>
+                                            {queueNotificationStatusMessagesOpen ? <ChevronUp className="h-5 w-5 text-gray-500" /> : <ChevronDown className="h-5 w-5 text-gray-500" />}
+                                        </button>
+                                        {queueNotificationStatusMessagesOpen && <div className="mt-4 grid gap-4">
+                                            {queueNotificationStatusMessages.map((statusMessage, index) => <div key={statusMessage.id}>
+                                                <div className="flex items-center justify-between gap-3">
+                                                    <Label htmlFor={`queue-notification-status-${statusMessage.id}`} className="text-sm font-semibold uppercase text-gray-900">{statusMessage.status}</Label>
+                                                    <button type="button" onClick={() => setQueueNotificationStatusMessages((messages) => messages.map((message, messageIndex) => messageIndex === index ? { ...message, notification_enabled: !message.notification_enabled } : message))} className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold ${statusMessage.notification_enabled ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'}`} aria-pressed={statusMessage.notification_enabled}>
+                                                        {statusMessage.notification_enabled ? <ToggleRight className="h-4 w-4" /> : <ToggleLeft className="h-4 w-4" />} {statusMessage.notification_enabled ? 'On' : 'Off'}
+                                                    </button>
+                                                </div>
+                                                <textarea id={`queue-notification-status-${statusMessage.id}`} value={statusMessage.notification_message ?? ''} onChange={(event) => setQueueNotificationStatusMessages((messages) => messages.map((message, messageIndex) => messageIndex === index ? { ...message, notification_message: event.target.value } : message))} rows={3} className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200" />
+                                            </div>)}
+                                        </div>}
+                                    </div>
+                                    <div className="border-t border-gray-200 pt-4">
+                                        <button type="button" onClick={() => setQueueNotificationStandbyMessagesOpen((open) => !open)} className="flex w-full items-center justify-between text-left" aria-expanded={queueNotificationStandbyMessagesOpen}>
+                                            <span className="text-lg font-bold text-gray-900">Standby Message</span>
+                                            {queueNotificationStandbyMessagesOpen ? <ChevronUp className="h-5 w-5 text-gray-500" /> : <ChevronDown className="h-5 w-5 text-gray-500" />}
+                                        </button>
+                                        {queueNotificationStandbyMessagesOpen && <div className="mt-4 grid gap-4">
+                                            {queueNotificationStandbyMessages.map((statusMessage, index) => <div key={statusMessage.id}>
+                                                <div className="flex items-center justify-between gap-3">
+                                                    <Label htmlFor={`queue-notification-standby-${statusMessage.id}`} className="text-sm font-semibold uppercase text-gray-900">{statusMessage.code} — {statusMessage.name}</Label>
+                                                    <button type="button" onClick={() => setQueueNotificationStandbyMessages((messages) => messages.map((message, messageIndex) => messageIndex === index ? { ...message, notification_enabled: !message.notification_enabled } : message))} className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold ${statusMessage.notification_enabled ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'}`} aria-pressed={statusMessage.notification_enabled}>
+                                                        {statusMessage.notification_enabled ? <ToggleRight className="h-4 w-4" /> : <ToggleLeft className="h-4 w-4" />} {statusMessage.notification_enabled ? 'On' : 'Off'}
+                                                    </button>
+                                                </div>
+                                                <textarea id={`queue-notification-standby-${statusMessage.id}`} value={statusMessage.notification_message ?? ''} onChange={(event) => setQueueNotificationStandbyMessages((messages) => messages.map((message, messageIndex) => messageIndex === index ? { ...message, notification_message: event.target.value } : message))} rows={3} className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200" />
+                                            </div>)}
+                                        </div>}
+                                    </div>
+                                    <div className="flex items-center gap-3">
+                                        <ModernButton type="button" variant="primary" loading={saving === 'queue_notifications'} onClick={saveQueueNotificationSettings}>Save Settings</ModernButton>
+                                    </div>
+                                </div>
+                            </ModernCard>
                             <ModernCard
                                 title="DMR Settings"
                                 subtitle="Configure the DMR schedule, sender, signature, and client-specific email content"
@@ -1707,7 +1786,8 @@ export default function AppSettings({ settings, clients }: AppSettingsProps) {
                                         Save Settings
                                     </ModernButton>
                                 </div>
-                            </ModernCard>,
+                            </ModernCard>
+                            </>,
                             settingsRightColumn,
                         )}
 
