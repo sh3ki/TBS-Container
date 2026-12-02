@@ -259,7 +259,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
     return (
         <>
             <Head title="Container Queue" />
-            {!rulesOpen && <main className="flex flex-col overflow-hidden" style={{ height: '100dvh', backgroundColor: '#EDEEEB', color: '#202a35', colorScheme: 'light' }}>
+            <main className="flex flex-col overflow-hidden" style={{ height: '100dvh', backgroundColor: '#EDEEEB', color: '#202a35', colorScheme: 'light' }}>
                 <header className="flex w-full shrink-0 items-center justify-between gap-2 bg-[#3E9AF4] px-2 py-2 text-white shadow-sm sm:gap-4 sm:px-6 sm:py-4">
                     <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/60 bg-white p-1 sm:h-14 sm:w-14"><img src="/apple-touch-icon.png" alt="TBS logo" className="h-full w-full object-contain" /></div>
@@ -300,7 +300,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                         <Box className="ml-auto hidden h-7 w-7 shrink-0 text-[#3E9AF4] sm:block" />
                     </aside>
                 </div>
-            </main>}
+            </main>
             {showNotifications && notificationsOpen && (
                 <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 px-4 py-6" role="dialog" aria-modal="true" aria-labelledby="queue-notifications-title">
                     <div className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" style={{ color: '#202a35' }}>
@@ -359,7 +359,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                 </div>
             )}
             {rulesOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900 px-4 py-6" role="dialog" aria-modal="true" aria-labelledby="queue-rules-title">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 py-6" role="dialog" aria-modal="true" aria-labelledby="queue-rules-title">
                     <div className="w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl" style={{ color: '#202a35' }}>
                         <div className="bg-[#3E9AF4] px-4 py-5 text-white sm:px-8">
                             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
