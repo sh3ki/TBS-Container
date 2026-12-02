@@ -48,6 +48,7 @@ interface QueueStatusMessage {
     message: string;
     enabled: boolean;
     notification_message?: string;
+    notification_title?: string;
     notification_enabled?: boolean;
 }
 
@@ -58,6 +59,7 @@ interface StandbyStatusMessage {
     message: string;
     enabled: boolean;
     notification_message?: string;
+    notification_title?: string;
     notification_enabled?: boolean;
 }
 
@@ -225,9 +227,8 @@ export default function AppSettings({ settings, clients }: AppSettingsProps) {
         useState(false);
     const [standbyStatusMessagesOpen, setStandbyStatusMessagesOpen] =
         useState(false);
-    const [queueNotificationTitle, setQueueNotificationTitle] = useState(settings.queue_notification_title);
-    const [queueNotificationStatusMessages, setQueueNotificationStatusMessages] = useState<QueueStatusMessage[]>(() => settings.queue_status_messages.map((message) => ({ ...message, notification_message: message.notification_message ?? '', notification_enabled: message.notification_enabled ?? false })));
-    const [queueNotificationStandbyMessages, setQueueNotificationStandbyMessages] = useState<StandbyStatusMessage[]>(() => settings.standby_status_messages.map((message) => ({ ...message, notification_message: message.notification_message ?? '', notification_enabled: message.notification_enabled ?? false })));
+    const [queueNotificationStatusMessages, setQueueNotificationStatusMessages] = useState<QueueStatusMessage[]>(() => settings.queue_status_messages.map((message) => ({ ...message, notification_title: message.notification_title ?? '', notification_message: message.notification_message ?? '', notification_enabled: message.notification_enabled ?? false })));
+    const [queueNotificationStandbyMessages, setQueueNotificationStandbyMessages] = useState<StandbyStatusMessage[]>(() => settings.standby_status_messages.map((message) => ({ ...message, notification_title: message.notification_title ?? '', notification_message: message.notification_message ?? '', notification_enabled: message.notification_enabled ?? false })));
     const [queueNotificationStatusMessagesOpen, setQueueNotificationStatusMessagesOpen] = useState(false);
     const [queueNotificationStandbyMessagesOpen, setQueueNotificationStandbyMessagesOpen] = useState(false);
     const [queueInternalPassword, setQueueInternalPassword] = useState(
@@ -643,7 +644,6 @@ export default function AppSettings({ settings, clients }: AppSettingsProps) {
         try {
             const response = await axios.put('/app-settings', {
                 section: 'queue_notifications',
-                queue_notification_title: queueNotificationTitle || null,
                 queue_status_messages: queueNotificationStatusMessages,
                 standby_status_messages: queueNotificationStandbyMessages,
             });
@@ -1218,10 +1218,6 @@ export default function AppSettings({ settings, clients }: AppSettingsProps) {
                                 icon={<Settings className="h-5 w-5 text-white" />}
                             >
                                 <div className="grid max-w-4xl gap-4">
-                                    <div>
-                                        <Label htmlFor="queue-notification-title" className="text-sm font-semibold text-gray-900">TITLE</Label>
-                                        <RichTextEditor value={queueNotificationTitle} onChange={setQueueNotificationTitle} placeholder="Enter notification title..." minHeight="90px" />
-                                    </div>
                                     <div className="border-t border-gray-200 pt-4">
                                         <button type="button" onClick={() => setQueueNotificationStatusMessagesOpen((open) => !open)} className="flex w-full items-center justify-between text-left" aria-expanded={queueNotificationStatusMessagesOpen}>
                                             <span className="text-lg font-bold text-gray-900">Queue Status Message</span>
@@ -1235,6 +1231,7 @@ export default function AppSettings({ settings, clients }: AppSettingsProps) {
                                                         {statusMessage.notification_enabled ? <ToggleRight className="h-4 w-4" /> : <ToggleLeft className="h-4 w-4" />} {statusMessage.notification_enabled ? 'On' : 'Off'}
                                                     </button>
                                                 </div>
+                                                <Input aria-label={`${statusMessage.status} notification title`} value={statusMessage.notification_title ?? ''} onChange={(event) => setQueueNotificationStatusMessages((messages) => messages.map((message, messageIndex) => messageIndex === index ? { ...message, notification_title: event.target.value } : message))} placeholder="Notification title" className="mt-2 h-11" />
                                                 <textarea id={`queue-notification-status-${statusMessage.id}`} value={statusMessage.notification_message ?? ''} onChange={(event) => setQueueNotificationStatusMessages((messages) => messages.map((message, messageIndex) => messageIndex === index ? { ...message, notification_message: event.target.value } : message))} rows={3} className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200" />
                                             </div>)}
                                         </div>}
@@ -1252,6 +1249,7 @@ export default function AppSettings({ settings, clients }: AppSettingsProps) {
                                                         {statusMessage.notification_enabled ? <ToggleRight className="h-4 w-4" /> : <ToggleLeft className="h-4 w-4" />} {statusMessage.notification_enabled ? 'On' : 'Off'}
                                                     </button>
                                                 </div>
+                                                <Input aria-label={`${statusMessage.code} notification title`} value={statusMessage.notification_title ?? ''} onChange={(event) => setQueueNotificationStandbyMessages((messages) => messages.map((message, messageIndex) => messageIndex === index ? { ...message, notification_title: event.target.value } : message))} placeholder="Notification title" className="mt-2 h-11" />
                                                 <textarea id={`queue-notification-standby-${statusMessage.id}`} value={statusMessage.notification_message ?? ''} onChange={(event) => setQueueNotificationStandbyMessages((messages) => messages.map((message, messageIndex) => messageIndex === index ? { ...message, notification_message: event.target.value } : message))} rows={3} className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200" />
                                             </div>)}
                                         </div>}
@@ -1267,6 +1265,7 @@ export default function AppSettings({ settings, clients }: AppSettingsProps) {
                                 icon={
                                     <Settings className="h-5 w-5 text-white" />
                                 }
+                                className="lg:order-[-1]"
                             >
                                 <div className="grid max-w-5xl gap-4 md:grid-cols-2">
                                     <div>
