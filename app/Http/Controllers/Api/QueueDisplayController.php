@@ -41,22 +41,37 @@ class QueueDisplayController extends Controller
             }
         }
         $plateNo = strtoupper(preg_replace('/[\s-]+/', '', $credential) ?? '');
+        $now = Carbon::now();
         $entry = DB::table('queue_entries')
-            ->whereRaw('UPPER(plate_no) = ?', [$plateNo])
-            ->whereIn('status', ['waiting', 'calling', 'floating', 'serving'])
-            ->whereNull('completed_at')
+            ->whereRaw("REPLACE(REPLACE(UPPER(plate_no), ' ', ''), '-', '') = ?", [$plateNo])
+            ->where(function ($query) use ($now) {
+                $query->where(function ($active) {
+                    $active->whereIn('status', ['waiting', 'standby', 'calling', 'floating', 'serving'])
+                        ->whereNull('completed_at');
+                })->orWhere(function ($completed) use ($now) {
+                    $completed->where('status', 'completed')
+                        ->where('completed_at', '>=', $now->copy()->subMinutes(30));
+                })->orWhere(function ($forfeited) use ($now) {
+                    $forfeited->where('status', 'forfeited')
+                        ->where('forfeited_at', '>=', $now->copy()->subMinutes(30));
+                });
+            })
             ->orderByDesc('updated_at')
-            ->first(['id', 'plate_no']);
+            ->first(['id', 'plate_no', 'status', 'completed_at', 'forfeited_at']);
 
-        if (!$fullAccess && !$entry) return response()->json(['message' => 'Enter an active plate number.'], 422);
+        if (!$fullAccess && !$entry) return response()->json(['message' => 'This plate is no longer active in the queue.'], 422);
 
         $rawToken = Str::random(64);
-        $now = Carbon::now();
+        $expiresAt = $now->copy()->addMinutes(30);
+        if (!$fullAccess && in_array($entry->status, ['completed', 'forfeited'], true)) {
+            $eventTime = $entry->status === 'completed' ? $entry->completed_at : $entry->forfeited_at;
+            $expiresAt = Carbon::parse($eventTime)->addMinutes(30);
+        }
         DB::table('queue_display_sessions')->insert([
             'token_hash' => hash('sha256', $rawToken),
             'plate_no' => $fullAccess ? null : strtoupper(preg_replace('/[\s-]+/', '', (string) $entry->plate_no) ?? ''),
             'full_access' => $fullAccess,
-            'expires_at' => $fullAccess ? null : $now->copy()->addMinutes(30),
+            'expires_at' => $fullAccess ? null : $expiresAt,
             'last_used_at' => $now,
             'ip_address' => $request->ip(),
             'user_agent' => (string) $request->userAgent(),
