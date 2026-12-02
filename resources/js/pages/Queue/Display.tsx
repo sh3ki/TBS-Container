@@ -2,7 +2,7 @@ import { Head } from '@inertiajs/react';
 import axios from 'axios';
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { BellRing, Box, CircleHelp, List, Megaphone, Pause, Radio, RotateCw, Truck, X } from 'lucide-react';
+import { Bell, BellRing, Box, CircleHelp, List, Megaphone, Pause, Radio, RotateCw, Truck, X } from 'lucide-react';
 import { activeQueueCardColors, activeQueueLabel, activeQueueRuntime, activeQueueRuntimeColor, servingAccentColors, servingCardColors, servingPlateTextColor, servingRuntime } from '@/lib/queueServing';
 
 interface QueueEntry {
@@ -131,6 +131,11 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
     const [entryDetailsLoading, setEntryDetailsLoading] = useState(false);
     const time = new Intl.DateTimeFormat('en-PH', { hour: '2-digit', minute: '2-digit', hour12: true }).format(now);
     const date = new Intl.DateTimeFormat('en-PH', { weekday: 'long', month: 'long', day: '2-digit', year: 'numeric' }).format(now);
+    const mobileDateParts = new Intl.DateTimeFormat('en-PH', { weekday: 'short', month: '2-digit', day: '2-digit', year: '2-digit' }).formatToParts(now);
+    const mobileDatePart = (type: string) => mobileDateParts.find((part) => part.type === type)?.value ?? '';
+    const mobileDate = `${mobileDatePart('weekday').toUpperCase()}, ${mobileDatePart('month')}-${mobileDatePart('day')}-${mobileDatePart('year')}`;
+    const notificationCount = [...queue.waiting_in, ...queue.waiting_out, ...queue.serving]
+        .filter((entry) => entry.status === 'calling' || entry.status === 'floating' || entry.status === 'standby').length;
     const normalizedVisiblePlate = normalizePlate(visiblePlateNo);
 
     const openEntryDetails = async (entry: QueueEntry) => {
@@ -186,9 +191,18 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                         </div>
                     </div>
                     <div className="hidden shrink-0 items-center px-3 py-2 text-base uppercase tracking-wider text-white md:flex lg:text-2xl" style={{ fontWeight: 900 }}><BellRing className="mr-2 h-5 w-5 fill-current" />Live Truck Queue</div>
-                    <div className="shrink-0 text-right">
-                        <div className="text-lg leading-tight tabular-nums sm:text-4xl" style={{ fontWeight: 900 }}>{time}</div>
-                        <div className="text-[9px] leading-tight text-white/95 sm:text-xl" style={{ fontWeight: 900 }}>{date}</div>
+                    <div className="flex shrink-0 items-center gap-2 sm:gap-4">
+                        <div className="text-right">
+                            <div className="text-lg leading-tight tabular-nums sm:text-4xl" style={{ fontWeight: 900 }}>{time}</div>
+                            <div className="text-[9px] leading-tight text-white/95 sm:hidden" style={{ fontWeight: 900 }}>{mobileDate}</div>
+                            <div className="hidden text-white/95 sm:block sm:text-xl" style={{ fontWeight: 900 }}>{date}</div>
+                        </div>
+                        <div className="relative sm:hidden" aria-label={`${notificationCount} queue notifications`}>
+                            <Bell className="h-6 w-6" strokeWidth={2.5} />
+                            <span className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-black leading-none text-white ring-2 ring-[#3E9AF4]" aria-label={`${notificationCount} notifications`}>
+                                {notificationCount > 99 ? '99+' : notificationCount}
+                            </span>
+                        </div>
                     </div>
                 </header>
 
