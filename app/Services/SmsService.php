@@ -178,6 +178,7 @@ class SmsService
     public function sendQueueStatusForEntry(int $queueEntryId, string $status): array
     {
         try {
+            app(QueueNotificationService::class)->createForEntry($queueEntryId, $status);
             $entry = DB::table('queue_entries')
                 ->leftJoin('pre_inventory', 'pre_inventory.p_id', '=', 'queue_entries.pre_inventory_id')
                 ->where('queue_entries.id', $queueEntryId)
