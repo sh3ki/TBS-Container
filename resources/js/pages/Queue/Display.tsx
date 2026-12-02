@@ -36,6 +36,15 @@ interface QueueData {
     serving_capacity?: number;
 }
 
+interface QueueNotification {
+    id: number;
+    title?: string | null;
+    message: string;
+    queue_status?: string | null;
+    standby_code?: string | null;
+    created_at: string;
+}
+
 function normalizePlate(value: string | null | undefined): string {
     return String(value ?? '').replace(/[\s-]+/g, '').toUpperCase();
 }
@@ -120,7 +129,7 @@ function QueuePanel({ title, direction, entries, kind, servingCapacity = 0, now,
     );
 }
 
-export default function QueueDisplay({ greenServing = true, visiblePlateNo, showAll = false, showRulesModal = false, allowRulesDismiss = false, interactive = false, onSessionExpired }: { greenServing?: boolean; visiblePlateNo?: string; showAll?: boolean; showRulesModal?: boolean; allowRulesDismiss?: boolean; interactive?: boolean; onSessionExpired?: () => void } = {}) {
+export default function QueueDisplay({ greenServing = true, visiblePlateNo, showAll = false, showNotifications = true, showRulesModal = false, allowRulesDismiss = false, interactive = false, onSessionExpired }: { greenServing?: boolean; visiblePlateNo?: string; showAll?: boolean; showNotifications?: boolean; showRulesModal?: boolean; allowRulesDismiss?: boolean; interactive?: boolean; onSessionExpired?: () => void } = {}) {
     const now = useClock();
     const [queue, setQueue] = useState<QueueData>(emptyQueue);
     const [servingCapacity, setServingCapacity] = useState(0);
@@ -129,14 +138,32 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
     const [selectedEntry, setSelectedEntry] = useState<QueueEntry | null>(null);
     const [entryDetails, setEntryDetails] = useState<QueueEntryDetails | null>(null);
     const [entryDetailsLoading, setEntryDetailsLoading] = useState(false);
+    const [notifications, setNotifications] = useState<QueueNotification[]>([]);
+    const [notificationsOpen, setNotificationsOpen] = useState(false);
+    const [notificationCount, setNotificationCount] = useState(0);
     const time = new Intl.DateTimeFormat('en-PH', { hour: '2-digit', minute: '2-digit', hour12: true }).format(now);
     const date = new Intl.DateTimeFormat('en-PH', { weekday: 'long', month: 'long', day: '2-digit', year: 'numeric' }).format(now);
     const mobileDateParts = new Intl.DateTimeFormat('en-PH', { weekday: 'short', month: '2-digit', day: '2-digit', year: '2-digit' }).formatToParts(now);
     const mobileDatePart = (type: string) => mobileDateParts.find((part) => part.type === type)?.value ?? '';
     const mobileDate = `${mobileDatePart('weekday').toUpperCase()}, ${mobileDatePart('month')}-${mobileDatePart('day')}-${mobileDatePart('year')}`;
-    const notificationCount = [...queue.waiting_in, ...queue.waiting_out, ...queue.serving]
-        .filter((entry) => entry.status === 'calling' || entry.status === 'floating' || entry.status === 'standby').length;
     const normalizedVisiblePlate = normalizePlate(visiblePlateNo);
+
+    const loadNotifications = async () => {
+        if (!showNotifications) return;
+        try {
+            const response = await axios.get('/api/queue/notifications');
+            if (response.data.success) {
+                setNotifications(Array.isArray(response.data.data) ? response.data.data : []);
+                setNotificationCount(Number(response.data.count ?? 0));
+            }
+        } catch (error: any) {
+            if (error?.response?.status === 401) onSessionExpired?.();
+        }
+    };
+
+    const formatNotificationDate = (value: string) => new Intl.DateTimeFormat('en-PH', {
+        month: 'short', day: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true,
+    }).format(new Date(value));
 
     const openEntryDetails = async (entry: QueueEntry) => {
         if (!interactive) return;
@@ -174,9 +201,11 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
             }
         };
         refresh();
+        loadNotifications();
         const timer = window.setInterval(refresh, 5000);
-        return () => { active = false; window.clearInterval(timer); };
-    }, []);
+        const notificationTimer = window.setInterval(loadNotifications, 5000);
+        return () => { active = false; window.clearInterval(timer); window.clearInterval(notificationTimer); };
+    }, [showNotifications]);
 
     return (
         <>
@@ -197,12 +226,12 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                             <div className="text-[9px] leading-tight text-white/95 sm:hidden" style={{ fontWeight: 900 }}>{mobileDate}</div>
                             <div className="hidden text-white/95 sm:block sm:text-xl" style={{ fontWeight: 900 }}>{date}</div>
                         </div>
-                        <div className="relative sm:hidden" aria-label={`${notificationCount} queue notifications`}>
-                            <Bell className="h-6 w-6" strokeWidth={2.5} />
-                            <span className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-black leading-none text-white ring-2 ring-[#3E9AF4]" aria-label={`${notificationCount} notifications`}>
+                        {showNotifications && <button type="button" onClick={() => { setNotificationsOpen(true); loadNotifications(); }} className={`relative rounded-md p-1 ${notificationCount > 0 ? 'queue-notification-shake' : ''}`} aria-label={`Open ${notificationCount} queue notifications`}>
+                            <Bell className="h-5 w-5 fill-current sm:h-7 sm:w-7" strokeWidth={2.5} />
+                            <span className="absolute -right-1 -top-1 flex h-3 min-w-3 items-center justify-center rounded-full bg-red-600 px-0.5 text-[7px] font-black leading-none text-white ring-1 ring-[#3E9AF4] sm:-right-1.5 sm:-top-1.5" aria-label={`${notificationCount} notifications`}>
                                 {notificationCount > 99 ? '99+' : notificationCount}
                             </span>
-                        </div>
+                        </button>}
                     </div>
                 </header>
 
@@ -223,6 +252,31 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                     </aside>
                 </div>
             </main>}
+            {showNotifications && notificationsOpen && (
+                <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 px-4 py-6" role="dialog" aria-modal="true" aria-labelledby="queue-notifications-title">
+                    <div className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" style={{ color: '#202a35' }}>
+                        <div className="flex items-center justify-between gap-4 bg-[#3E9AF4] px-5 py-4 text-white sm:px-6">
+                            <div>
+                                <h2 id="queue-notifications-title" className="text-xl font-black">Notifications</h2>
+                                <p className="mt-1 text-xs text-white/90">Latest updates for your truck</p>
+                            </div>
+                            <button type="button" onClick={() => setNotificationsOpen(false)} className="rounded-lg p-2 hover:bg-white/15" aria-label="Close notifications"><X className="h-5 w-5" /></button>
+                        </div>
+                        <div className="overflow-y-auto p-4 sm:p-5">
+                            {notifications.length === 0 ? <p className="py-8 text-center text-sm text-[#68737b]">No notifications yet.</p> : <div className="space-y-3">
+                                {notifications.map((notification) => <article key={notification.id} className="rounded-xl border border-[#d8dde3] bg-[#f8f9fa] p-4">
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div className="text-sm font-bold text-[#202a35]" dangerouslySetInnerHTML={{ __html: notification.title || 'Queue Notification' }} />
+                                        <span className="shrink-0 text-[10px] font-semibold text-[#68737b]">{formatNotificationDate(notification.created_at)}</span>
+                                    </div>
+                                    {(notification.queue_status || notification.standby_code) && <p className="mt-1 text-[11px] font-black uppercase tracking-wide text-[#3E9AF4]">{notification.standby_code || notification.queue_status}</p>}
+                                    <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[#31393C]">{notification.message}</p>
+                                </article>)}
+                            </div>}
+                        </div>
+                    </div>
+                </div>
+            )}
             {interactive && selectedEntry && (
                 <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 px-4 py-6" role="dialog" aria-modal="true" aria-labelledby="queue-entry-details-title">
                     <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl" style={{ color: '#202a35' }}>
