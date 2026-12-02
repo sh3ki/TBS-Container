@@ -88,10 +88,11 @@ class QueueDisplayController extends Controller
         }
 
         $plateNo = strtoupper(preg_replace('/[\s-]+/', '', (string) $session->plate_no) ?? '');
+        $queueEntryAlias = DB::getTablePrefix() . 'qe';
         $query = DB::table('queue_notifications')
-            ->join('queue_entries', 'queue_entries.id', '=', 'queue_notifications.queue_entry_id')
+            ->join('queue_entries as qe', 'qe.id', '=', 'queue_notifications.queue_entry_id')
             ->leftJoin('queue_standby_status', 'queue_standby_status.id', '=', 'queue_notifications.standby_status_id')
-            ->whereRaw("REPLACE(REPLACE(UPPER(queue_entries.plate_no), ' ', ''), '-', '') = ?", [$plateNo]);
+            ->whereRaw("REPLACE(REPLACE(UPPER(`{$queueEntryAlias}`.`plate_no`), ' ', ''), '-', '') = ?", [$plateNo]);
 
         $count = (clone $query)->count();
         $notifications = $query->orderByDesc('queue_notifications.created_at')
