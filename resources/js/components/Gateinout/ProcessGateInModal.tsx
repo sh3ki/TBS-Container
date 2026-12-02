@@ -523,15 +523,15 @@ export default function ProcessGateInModal({
                                         aria-label="Plate No."
                                     />
                                 </div>
-                                <div>
+                                <div className="relative top-2">
                                     <div className="flex items-center justify-between gap-2"><Label>Hauler <span className="text-red-500">*</span></Label><span className="text-xs text-gray-500">EX: NJM, GOLINK, AIT, MMLRR</span></div>
                                     <Input data-history-key="gateinout.hauler" value={formData.hauler} onChange={(e) => setFormData({ ...formData, hauler: e.target.value.toUpperCase() })} />
                                 </div>
-                                <div>
+                                <div className="relative top-2">
                                     <Label>Hauler Driver <span className="text-red-500">*</span></Label>
                                     <Input data-history-key="gateinout.hauler_driver" value={formData.hauler_driver} onChange={(e) => setFormData({ ...formData, hauler_driver: e.target.value.toUpperCase() })} />
                                 </div>
-                                <div>
+                                <div className="relative top-2">
                                     <Label>License No. <span className="text-red-500">*</span></Label>
                                     <Input data-history-key="gateinout.license_no" value={formData.license_no} onChange={(e) => setFormData({ ...formData, license_no: e.target.value.toUpperCase() })} />
                                 </div>
