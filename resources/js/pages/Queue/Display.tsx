@@ -147,6 +147,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
     const mobileDatePart = (type: string) => mobileDateParts.find((part) => part.type === type)?.value ?? '';
     const mobileDate = `${mobileDatePart('weekday').toUpperCase()}, ${mobileDatePart('month')}-${mobileDatePart('day')}-${mobileDatePart('year')}`;
     const normalizedVisiblePlate = normalizePlate(visiblePlateNo);
+    const displayNotificationCount = notificationCount;
 
     const loadNotifications = async () => {
         if (!showNotifications) return;
@@ -226,11 +227,11 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                             <div className="text-[9px] leading-tight text-white/95 sm:hidden" style={{ fontWeight: 900 }}>{mobileDate}</div>
                             <div className="hidden text-white/95 sm:block sm:text-xl" style={{ fontWeight: 900 }}>{date}</div>
                         </div>
-                        {showNotifications && <button type="button" onClick={() => { setNotificationsOpen(true); loadNotifications(); }} className={`relative rounded-md p-1 ${notificationCount > 0 ? 'queue-notification-shake' : ''}`} aria-label={`Open ${notificationCount} queue notifications`}>
+                        {showNotifications && <button type="button" onClick={() => { setNotificationsOpen(true); loadNotifications(); }} className={`relative rounded-md p-0 ${displayNotificationCount > 0 ? 'queue-notification-shake' : ''}`} aria-label={`Open ${displayNotificationCount} queue notifications`}>
                             <Bell className="h-5 w-5 fill-current sm:h-7 sm:w-7" strokeWidth={2.5} />
-                            <span className="absolute -right-1 -top-1 flex h-3 min-w-3 items-center justify-center rounded-full bg-red-600 px-0.5 text-[7px] font-black leading-none text-white ring-1 ring-[#3E9AF4] sm:-right-1.5 sm:-top-1.5" aria-label={`${notificationCount} notifications`}>
-                                {notificationCount > 99 ? '99+' : notificationCount}
-                            </span>
+                            {displayNotificationCount > 0 && <span className="absolute -right-1 -top-1 flex h-3 min-w-3 items-center justify-center rounded-full bg-red-600 px-0.5 text-[7px] font-black leading-none text-white ring-1 ring-[#3E9AF4] sm:-right-1.5 sm:-top-1.5" aria-label={`${displayNotificationCount} notifications`}>
+                                {displayNotificationCount > 99 ? '99+' : displayNotificationCount}
+                            </span>}
                         </button>}
                     </div>
                 </header>
@@ -258,7 +259,6 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                         <div className="flex items-center justify-between gap-4 bg-[#3E9AF4] px-5 py-4 text-white sm:px-6">
                             <div>
                                 <h2 id="queue-notifications-title" className="text-xl font-black">Notifications</h2>
-                                <p className="mt-1 text-xs text-white/90">Latest updates for your truck</p>
                             </div>
                             <button type="button" onClick={() => setNotificationsOpen(false)} className="rounded-lg p-2 hover:bg-white/15" aria-label="Close notifications"><X className="h-5 w-5" /></button>
                         </div>
