@@ -47,7 +47,7 @@ export default function QueuePublic() {
     };
 
     if (checking) return <main className="flex min-h-screen items-center justify-center bg-[#0d2238]" />;
-    if (authenticated) return <QueueDisplay visiblePlateNo={authenticatedPlate} showAll={fullAccess} showNotifications={!fullAccess} showRulesModal allowRulesDismiss={!fullAccess} onSessionExpired={() => window.location.replace('/queue')} />;
+    if (authenticated) return <QueueDisplay visiblePlateNo={authenticatedPlate} showAll={fullAccess} showNotifications={!fullAccess} showRulesModal={!fullAccess} allowRulesDismiss={!fullAccess} onSessionExpired={() => window.location.replace('/queue')} />;
 
     return <>
         <Head title="Queue" />
