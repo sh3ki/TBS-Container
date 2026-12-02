@@ -572,7 +572,7 @@ class GateinoutController extends Controller
         return response()->json(['success' => true, 'data' => $result]);
     }
 
-    private function addQueueEntry(string $plateNo, string $direction, ?array $booking = null, ?int $preInventoryId = null): int
+    private function addQueueEntry(string $plateNo, string $direction, ?array $booking = null, ?int $preInventoryId = null, bool $insertAtTopOfWaiting = false): int
     {
         $table = 'queue_entries';
         $newId = DB::table($table)->insertGetId([
@@ -598,9 +598,6 @@ class GateinoutController extends Controller
             ->lockForUpdate()
             ->get(['id', 'status', 'booking_time']);
 
-        $newBookingTime = $booking['booking_time'] ?? now();
-        $newBookingKey = (string) $newBookingTime;
-
         // Calling and floating entries already have priority. Keep them and
         // anything before them in place, then insert the new waiting entry
         // below the latest active entry. Booking time controls the order only
@@ -619,17 +616,26 @@ class GateinoutController extends Controller
             ? $queueEntries->slice($latestActiveIndex + 1)->values()
             : $queueEntries;
 
-        // Waiting and standby entries share the booking-time order. Calling
-        // and floating entries remain protected at the front of the queue.
-        $waiting = $waiting->sortBy(function ($queuedEntry) {
-            return strtotime((string) $queuedEntry->booking_time) ?: PHP_INT_MAX;
-        })->values();
+        if ($insertAtTopOfWaiting) {
+            // Client exceptions for a Not-in-Booking submission are manually
+            // prioritized. Put them first in the waiting portion regardless
+            // of booking time; active calling/floating entries stay protected.
+            $insertAt = 0;
+        } else {
+            // Waiting and standby entries share the booking-time order.
+            // Calling and floating entries remain protected at the front.
+            $waiting = $waiting->sortBy(function ($queuedEntry) {
+                return strtotime((string) $queuedEntry->booking_time) ?: PHP_INT_MAX;
+            })->values();
 
-        $insertAt = count($waiting);
-        foreach ($waiting as $index => $queuedEntry) {
-            if (strtotime((string) $queuedEntry->booking_time) > (strtotime($newBookingKey) ?: PHP_INT_MAX)) {
-                $insertAt = $index;
-                break;
+            $newBookingTime = $booking['booking_time'] ?? now();
+            $newBookingKey = (string) $newBookingTime;
+            $insertAt = count($waiting);
+            foreach ($waiting as $index => $queuedEntry) {
+                if (strtotime((string) $queuedEntry->booking_time) > (strtotime($newBookingKey) ?: PHP_INT_MAX)) {
+                    $insertAt = $index;
+                    break;
+                }
             }
         }
 
@@ -1004,7 +1010,13 @@ class GateinoutController extends Controller
                     'checker_id' => 0,
                 ]);
 
-                $queueEntryId = $this->addQueueEntry($plateNo, 'IN', $booking, (int) $preInventoryId);
+                $queueEntryId = $this->addQueueEntry(
+                    $plateNo,
+                    'IN',
+                    $booking,
+                    (int) $preInventoryId,
+                    $notInBooking && $bookingDependent && $exceptionMode === 'client'
+                );
             
                 $clientName = $resolvedClientId
                     ? (DB::selectOne("SELECT client_name FROM {$this->prefix}clients WHERE c_id = :cid", ['cid' => $resolvedClientId])->client_name ?? null)
@@ -1180,7 +1192,13 @@ class GateinoutController extends Controller
                     'checker_id' => 0,
                 ]);
 
-                $queueEntryId = $this->addQueueEntry(strtoupper($plateNo), 'OUT', $booking, (int) $preInventoryId);
+                $queueEntryId = $this->addQueueEntry(
+                    strtoupper($plateNo),
+                    'OUT',
+                    $booking,
+                    (int) $preInventoryId,
+                    $notInBooking && $bookingDependent && $exceptionMode === 'client'
+                );
             
                 $clientName = $clientId
                     ? (DB::selectOne("SELECT client_name FROM {$this->prefix}clients WHERE c_id = :cid", ['cid' => $clientId])->client_name ?? null)
