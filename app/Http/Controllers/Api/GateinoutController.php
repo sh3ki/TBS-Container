@@ -578,6 +578,7 @@ class GateinoutController extends Controller
         $newId = DB::table($table)->insertGetId([
             'plate_no' => $plateNo,
             'pre_inventory_id' => $preInventoryId,
+            'is_priority' => $insertAtTopOfWaiting,
             'ref_no' => $booking['ref_no'] ?? null,
             'direction' => $direction,
             'status' => 'waiting',
@@ -596,7 +597,7 @@ class GateinoutController extends Controller
             ->orderBy('waiting_number')
             ->orderBy('id')
             ->lockForUpdate()
-            ->get(['id', 'status', 'booking_time']);
+            ->get(['id', 'status', 'booking_time', 'is_priority']);
 
         // Calling and floating entries already have priority. Keep them and
         // anything before them in place, then insert the new waiting entry
@@ -618,9 +619,13 @@ class GateinoutController extends Controller
 
         if ($insertAtTopOfWaiting) {
             // Client exceptions for a Not-in-Booking submission are manually
-            // prioritized. Put them first in the waiting portion regardless
-            // of booking time; active calling/floating entries stay protected.
-            $insertAt = 0;
+            // prioritized. Keep the existing priority entries in FIFO order,
+            // then place ordinary waiting entries after the priority block.
+            // Active calling/floating entries stay protected.
+            $priorityWaiting = $waiting->filter(static fn ($queuedEntry) => (bool) $queuedEntry->is_priority)->values();
+            $regularWaiting = $waiting->reject(static fn ($queuedEntry) => (bool) $queuedEntry->is_priority)->values();
+            $waiting = $priorityWaiting->concat($regularWaiting)->values();
+            $insertAt = $priorityWaiting->count();
         } else {
             // Waiting and standby entries share the booking-time order.
             // Calling and floating entries remain protected at the front.
