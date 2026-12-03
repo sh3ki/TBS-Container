@@ -184,6 +184,23 @@ class GuardScanController extends Controller
                 'ip_address' => $request->ip(),
             ]);
             app(\App\Services\SmsService::class)->sendQueueStatusForEntry((int) $servedEntry->id, 'serving');
+            $normalizedPlate = strtoupper(preg_replace('/[^A-Z0-9]/', '', (string) $servedEntry->plate_no));
+            $remainingActiveSession = DB::table('queue_entries')
+                ->whereRaw("REPLACE(REPLACE(UPPER(plate_no), ' ', ''), '-', '') = ?", [$normalizedPlate])
+                ->whereIn('status', ['calling', 'floating'])
+                ->whereNull('completed_at')
+                ->exists();
+            if (!$remainingActiveSession) {
+                $consumedAt = now();
+                DB::table('queue_arrival_qr_tokens')
+                    ->where('normalized_plate', $normalizedPlate)
+                    ->whereNull('consumed_at')
+                    ->update([
+                        'consumed_at' => $consumedAt,
+                        'consumed_by' => $validated['user_id'] ?? null,
+                        'updated_at' => $consumedAt,
+                    ]);
+            }
             return response()->json(['success' => true, 'queue_updated' => true, 'plate_no' => $servedEntry->plate_no]);
         } catch (\Throwable $exception) {
             \Log::error('Guard manual plate capture failed', ['error' => $exception->getMessage(), 'queue_entry_id' => $entry->id]);
@@ -486,6 +503,23 @@ class GuardScanController extends Controller
                 'ip_address' => $request->ip(),
             ]);
             app(\App\Services\SmsService::class)->sendQueueStatusForEntry((int) $entry->id, 'serving');
+        }
+
+        $remainingActiveSession = DB::table('queue_entries')
+            ->whereRaw("REPLACE(REPLACE(UPPER(plate_no), ' ', ''), '-', '') = ?", [$plateNo])
+            ->whereIn('status', ['calling', 'floating'])
+            ->whereNull('completed_at')
+            ->exists();
+        if (!$remainingActiveSession) {
+            $consumedAt = now();
+            DB::table('queue_arrival_qr_tokens')
+                ->where('normalized_plate', $plateNo)
+                ->whereNull('consumed_at')
+                ->update([
+                    'consumed_at' => $consumedAt,
+                    'consumed_by' => $validated['user_id'] ?? null,
+                    'updated_at' => $consumedAt,
+                ]);
         }
 
         @unlink($imagePath);
