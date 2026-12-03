@@ -1638,6 +1638,19 @@ class GateinoutController extends Controller
                         });
                 })
                 ->delete();
+
+            $normalizedPlate = strtoupper(preg_replace('/[^A-Z0-9]/', '', $plateNo));
+            $remainingActiveSession = DB::table('queue_entries')
+                ->whereRaw("REPLACE(REPLACE(UPPER(plate_no), ' ', ''), '-', '') = ?", [$normalizedPlate])
+                ->whereIn('status', ['calling', 'floating'])
+                ->whereNull('completed_at')
+                ->exists();
+            if (!$remainingActiveSession) {
+                DB::table('queue_arrival_qr_tokens')
+                    ->where('normalized_plate', $normalizedPlate)
+                    ->whereNull('consumed_at')
+                    ->delete();
+            }
             DB::delete("DELETE FROM {$this->prefix}pre_inventory WHERE p_id = :id AND status = 0", ['id' => $realId]);
             
             // Log audit - DELETE action
