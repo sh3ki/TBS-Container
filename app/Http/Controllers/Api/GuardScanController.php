@@ -27,7 +27,7 @@ class GuardScanController extends Controller
     public function queueDisplay(Request $request)
     {
         $guardUserId = $this->guardUserId($request);
-        $activeStatuses = ['waiting', 'standby', 'calling', 'floating'];
+        $activeStatuses = ['waiting', 'standby', 'calling', 'arrived', 'floating'];
         $servingCapacity = (int) (DB::table('app_settings')->where('setting_id', 1)->value('serving_capacity') ?? 0);
         $waitingIn = DB::table('queue_entries')->leftJoin('pre_inventory as queue_pre', 'queue_pre.p_id', '=', 'queue_entries.pre_inventory_id')->leftJoin('container_size_type as queue_size', 'queue_size.s_id', '=', 'queue_pre.size_type')->leftJoin('queue_standby_status as queue_standby', 'queue_standby.id', '=', 'queue_entries.standby_id')->where('queue_entries.direction', 'IN')->whereIn('queue_entries.status', $activeStatuses)->whereNull('queue_entries.completed_at')->orderBy('queue_entries.waiting_number')->orderBy('queue_entries.id')->get(['queue_entries.id', 'queue_entries.plate_no', 'queue_entries.direction', 'queue_entries.status', 'queue_entries.waiting_number', 'queue_entries.booking_time', 'queue_entries.manual_reason', 'queue_entries.calling_at', 'queue_entries.floating_at', 'queue_entries.standby_at', 'queue_standby.code as standby_code', 'queue_size.size as size_type_size', 'queue_size.type as size_type_type']);
         $waitingOut = DB::table('queue_entries')->leftJoin('pre_inventory as queue_pre', 'queue_pre.p_id', '=', 'queue_entries.pre_inventory_id')->leftJoin('container_size_type as queue_size', 'queue_size.s_id', '=', 'queue_pre.size_type')->leftJoin('queue_standby_status as queue_standby', 'queue_standby.id', '=', 'queue_entries.standby_id')->where('queue_entries.direction', 'OUT')->whereIn('queue_entries.status', $activeStatuses)->whereNull('queue_entries.completed_at')->orderBy('queue_entries.waiting_number')->orderBy('queue_entries.id')->get(['queue_entries.id', 'queue_entries.plate_no', 'queue_entries.direction', 'queue_entries.status', 'queue_entries.waiting_number', 'queue_entries.booking_time', 'queue_entries.manual_reason', 'queue_entries.calling_at', 'queue_entries.floating_at', 'queue_standby.code as standby_code', 'queue_entries.standby_at', 'queue_size.size as size_type_size', 'queue_size.type as size_type_type']);
@@ -269,6 +269,58 @@ class GuardScanController extends Controller
         );
 
         return response()->json(['success' => true, 'entry' => $transition['entry']]);
+    }
+
+    public function scanArrivalQr(Request $request)
+    {
+        $guardUserId = $this->guardUserId($request);
+        abort_unless($guardUserId, 401, 'Guard session is invalid.');
+        $validated = $request->validate(['token' => ['required', 'string', 'max:500']]);
+        $rawToken = preg_replace('/^TBS-ARRIVE:/', '', trim((string) $validated['token']));
+        abort_unless(is_string($rawToken) && $rawToken !== '', 422, 'Invalid arrival QR code.');
+
+        $result = DB::transaction(function () use ($rawToken, $guardUserId, $request) {
+            $qr = DB::table('queue_arrival_qr_tokens')
+                ->where('token_hash', hash('sha256', $rawToken))
+                ->lockForUpdate()
+                ->first();
+            abort_unless($qr, 422, 'Invalid arrival QR code.');
+            abort_unless($qr->consumed_at === null, 409, 'This arrival QR code has already been used.');
+
+            $entries = DB::table('queue_entries')
+                ->whereRaw("REPLACE(REPLACE(UPPER(plate_no), ' ', ''), '-', '') = ?", [$qr->normalized_plate])
+                ->where('status', 'calling')
+                ->whereNull('completed_at')
+                ->lockForUpdate()
+                ->get(['id', 'plate_no', 'direction']);
+            abort_unless($entries->isNotEmpty(), 409, 'This plate has no calling queue entries.');
+
+            $arrivedAt = now();
+            DB::table('queue_entries')->whereIn('id', $entries->pluck('id')->all())->update([
+                'status' => 'arrived', 'arrived_at' => $arrivedAt, 'updated_at' => $arrivedAt,
+            ]);
+            DB::table('queue_arrival_qr_tokens')->where('id', $qr->id)->update([
+                'consumed_at' => $arrivedAt, 'consumed_by' => $guardUserId, 'updated_at' => $arrivedAt,
+            ]);
+
+            foreach ($entries as $entry) {
+                DB::table('audit_logs')->insert([
+                    'action' => 'SCAN',
+                    'description' => sprintf('[QUEUE QR] Guard scanned arrival QR for plate "%s" (%s), changing status from calling to arrived.', $entry->plate_no, $entry->direction),
+                    'user_id' => $guardUserId,
+                    'date_added' => $arrivedAt,
+                    'ip_address' => $request->ip(),
+                ]);
+            }
+
+            return ['plate_no' => $entries->first()->plate_no, 'count' => $entries->count(), 'ids' => $entries->pluck('id')->values()->all()];
+        });
+
+        foreach ($result['ids'] as $entryId) {
+            app(\App\Services\SmsService::class)->sendQueueStatusForEntry((int) $entryId, 'arrived');
+        }
+
+        return response()->json(['success' => true, 'plate_no' => $result['plate_no'], 'arrived_count' => $result['count']]);
     }
 
     public function scanTruckPlate(Request $request)
