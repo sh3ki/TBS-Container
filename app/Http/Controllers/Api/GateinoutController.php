@@ -446,12 +446,30 @@ class GateinoutController extends Controller
 
             if ($validated['status'] === 'calling') {
                 $normalizedPlate = strtoupper(preg_replace('/[^A-Z0-9]/', '', (string) $entry->plate_no));
-                $activeQr = DB::table('queue_arrival_qr_tokens')
-                    ->where('normalized_plate', $normalizedPlate)
-                    ->whereNull('consumed_at')
-                    ->lockForUpdate()
-                    ->first();
+                $otherActiveSession = DB::table('queue_entries')
+                    ->whereRaw("REPLACE(REPLACE(UPPER(plate_no), ' ', ''), '-', '') = ?", [$normalizedPlate])
+                    ->where('id', '<>', $entry->id)
+                    ->whereIn('status', ['calling', 'floating'])
+                    ->whereNull('completed_at')
+                    ->exists();
+                $activeQr = $otherActiveSession
+                    ? DB::table('queue_arrival_qr_tokens')
+                        ->where('normalized_plate', $normalizedPlate)
+                        ->whereNull('consumed_at')
+                        ->lockForUpdate()
+                        ->first()
+                    : null;
                 if (!$activeQr) {
+                    if (!$otherActiveSession) {
+                        DB::table('queue_arrival_qr_tokens')
+                            ->where('normalized_plate', $normalizedPlate)
+                            ->whereNull('consumed_at')
+                            ->update([
+                                'consumed_at' => $transitionAt,
+                                'consumed_by' => $user->user_id ?? auth()->id(),
+                                'updated_at' => $transitionAt,
+                            ]);
+                    }
                     $rawToken = Str::random(64);
                     DB::table('queue_arrival_qr_tokens')->insert([
                         'normalized_plate' => $normalizedPlate,
@@ -467,7 +485,7 @@ class GateinoutController extends Controller
                 $normalizedPlate = strtoupper(preg_replace('/[^A-Z0-9]/', '', (string) $entry->plate_no));
                 $remainingCalling = DB::table('queue_entries')
                     ->whereRaw("REPLACE(REPLACE(UPPER(plate_no), ' ', ''), '-', '') = ?", [$normalizedPlate])
-                    ->where('status', 'calling')
+                    ->whereIn('status', ['calling', 'floating'])
                     ->whereNull('completed_at')
                     ->exists();
                 if (!$remainingCalling) {
