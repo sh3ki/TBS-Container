@@ -138,12 +138,12 @@ class QueueDisplayController extends Controller
         }
 
         $normalizedPlate = strtoupper(preg_replace('/[^A-Z0-9]/', '', (string) $session->plate_no));
-        $callingCount = DB::table('queue_entries')
+        $activeCount = DB::table('queue_entries')
             ->whereRaw("REPLACE(REPLACE(UPPER(plate_no), ' ', ''), '-', '') = ?", [$normalizedPlate])
-            ->where('status', 'calling')
+            ->whereIn('status', ['calling', 'floating'])
             ->whereNull('completed_at')
             ->count();
-        if ($callingCount < 1) return response()->json(['success' => true, 'active' => false]);
+        if ($activeCount < 1) return response()->json(['success' => true, 'active' => false]);
 
         $token = DB::table('queue_arrival_qr_tokens')
             ->where('normalized_plate', $normalizedPlate)
@@ -156,7 +156,7 @@ class QueueDisplayController extends Controller
             'success' => true,
             'active' => true,
             'token' => 'TBS-ARRIVE:' . Crypt::decryptString($token->token_encrypted),
-            'calling_count' => (int) $callingCount,
+            'active_count' => (int) $activeCount,
             'token_id' => (int) $token->id,
         ]);
     }
