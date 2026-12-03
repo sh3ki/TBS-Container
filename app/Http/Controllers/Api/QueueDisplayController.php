@@ -7,6 +7,7 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Cookie;
 
@@ -46,7 +47,7 @@ class QueueDisplayController extends Controller
             ->whereRaw("REPLACE(REPLACE(UPPER(plate_no), ' ', ''), '-', '') = ?", [$plateNo])
             ->where(function ($query) use ($now) {
                 $query->where(function ($active) {
-                    $active->whereIn('status', ['waiting', 'standby', 'calling', 'floating', 'serving'])
+                    $active->whereIn('status', ['waiting', 'standby', 'calling', 'arrived', 'floating', 'serving'])
                         ->whereNull('completed_at');
                 })->orWhere(function ($completed) use ($now) {
                     $completed->where('status', 'completed')
@@ -127,6 +128,37 @@ class QueueDisplayController extends Controller
         ]);
 
         return response()->json(['success' => true, 'data' => $notifications, 'count' => (int) $count]);
+    }
+
+    public function arrivalQr(Request $request)
+    {
+        $session = $this->findSession($request);
+        if (!$session || $session->full_access || !filled($session->plate_no)) {
+            return response()->json(['success' => true, 'active' => false]);
+        }
+
+        $normalizedPlate = strtoupper(preg_replace('/[^A-Z0-9]/', '', (string) $session->plate_no));
+        $callingCount = DB::table('queue_entries')
+            ->whereRaw("REPLACE(REPLACE(UPPER(plate_no), ' ', ''), '-', '') = ?", [$normalizedPlate])
+            ->where('status', 'calling')
+            ->whereNull('completed_at')
+            ->count();
+        if ($callingCount < 1) return response()->json(['success' => true, 'active' => false]);
+
+        $token = DB::table('queue_arrival_qr_tokens')
+            ->where('normalized_plate', $normalizedPlate)
+            ->whereNull('consumed_at')
+            ->latest('id')
+            ->first();
+        if (!$token) return response()->json(['success' => true, 'active' => false]);
+
+        return response()->json([
+            'success' => true,
+            'active' => true,
+            'token' => 'TBS-ARRIVE:' . Crypt::decryptString($token->token_encrypted),
+            'calling_count' => (int) $callingCount,
+            'token_id' => (int) $token->id,
+        ]);
     }
 
     private function findSession(Request $request): ?object
