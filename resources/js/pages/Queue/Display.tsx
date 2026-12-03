@@ -1,8 +1,10 @@
 import { Head } from '@inertiajs/react';
 import axios from 'axios';
+import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useRef, useState } from 'react';
+import type { PointerEvent } from 'react';
 import type { CSSProperties } from 'react';
-import { Bell, BellRing, Box, CheckCircle2, ChevronDown, ChevronUp, CircleHelp, CircleX, List, Megaphone, Pause, Radio, RotateCw, Truck, X } from 'lucide-react';
+import { Bell, BellRing, Box, CheckCircle2, ChevronDown, ChevronUp, CircleHelp, CircleX, List, Megaphone, Pause, Radio, RotateCwFadingClock, ScanQrCode, Truck, X } from 'lucide-react';
 import { activeQueueCardColors, activeQueueLabel, activeQueueRuntime, activeQueueRuntimeColor, servingAccentColors, servingCardColors, servingPlateTextColor, servingRuntime } from '@/lib/queueServing';
 
 interface QueueEntry {
@@ -12,7 +14,7 @@ interface QueueEntry {
     waiting_number?: number;
     serving_number?: number;
     serving_at?: string | null;
-    status?: 'waiting' | 'standby' | 'calling' | 'floating' | 'serving' | 'completed' | 'forfeited';
+    status?: 'waiting' | 'standby' | 'calling' | 'arrived' | 'floating' | 'serving' | 'completed' | 'forfeited';
     calling_at?: string | null;
     floating_at?: string | null;
     standby_at?: string | null;
@@ -103,19 +105,20 @@ function QueuePanel({ title, direction, entries, kind, servingCapacity = 0, now,
                     </div>
                 ) : entries.map((entry, index) => {
                     const activeStatus = entry.status === 'calling' || entry.status === 'floating';
+                    const isArrived = entry.status === 'arrived';
                     const isStandby = entry.status === 'standby';
                     const activeColor = activeStatus || isStandby ? activeQueueRuntimeColor(entry, now) : undefined;
-                    const pulseClass = entry.status === 'calling' ? 'queue-calling-pulse' : entry.status === 'floating' || entry.status === 'standby' ? 'queue-floating-pulse' : '';
+                    const pulseClass = entry.status === 'calling' ? 'queue-calling-pulse' : entry.status === 'arrived' ? 'queue-arrived-pulse' : entry.status === 'floating' || entry.status === 'standby' ? 'queue-floating-pulse' : '';
                     const isFloating = entry.status === 'floating';
                     const isAuthenticatedPlate = Boolean(visiblePlateNo) && normalizePlate(entry.plate_no) === visiblePlateNo;
-                    return <article data-queue-authenticated-plate={isAuthenticatedPlate ? 'true' : undefined} key={entry.id} onClick={() => { onEntryClick?.(entry); if (isAuthenticatedPlate) onNotificationClick?.(); }} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { onEntryClick?.(entry); if (isAuthenticatedPlate) onNotificationClick?.(); } }} role={onEntryClick || isAuthenticatedPlate ? 'button' : undefined} tabIndex={onEntryClick || isAuthenticatedPlate ? 0 : undefined} style={serving ? { ...servingCardColors(entry.serving_at, now, greenServing), gridColumn: entry.direction === 'OUT' ? 2 : 1, gridRow: (entry.direction === 'OUT' ? servingOutEntries : servingInEntries).indexOf(entry) + 1 } : isStandby ? { backgroundColor: '#FEFCE8', borderColor: '#FACC15', color: '#854D0E' } : isFloating ? { backgroundColor: '#FFF7ED', borderColor: '#FDBA74', color: '#9A3412' } : activeStatus ? activeQueueCardColors() : undefined} className={`flex items-center gap-3 rounded-xl border px-3 py-3 sm:gap-4 sm:px-4 ${pulseClass} ${serving ? 'queue-serving-card' : isStandby ? 'border-yellow-300 bg-yellow-50' : isFloating ? 'border-orange-300 bg-orange-50' : activeStatus ? 'border-blue-200 bg-blue-50' : 'border-[#dfe3e8] bg-[#f8f9fa]'} ${onEntryClick || isAuthenticatedPlate ? 'cursor-pointer transition hover:brightness-95' : ''}`}>
-                        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-lg sm:h-12 sm:w-12 sm:text-xl ${serving ? '' : isStandby ? 'bg-yellow-400 text-yellow-950' : isFloating ? 'bg-orange-500 text-white' : activeStatus ? 'bg-[#3E9AF4] text-white' : 'bg-[#e5e8ec] text-[#536170]'}`} style={{ fontWeight: 900, ...(serving ? servingAccentColors(entry.serving_at, now, greenServing) : {}) }}>
-                            {serving ? <Truck className="h-7 w-7" /> : entry.status === 'standby' ? <Pause className="h-6 w-6 text-white" /> : entry.status === 'calling' ? <Megaphone className="h-6 w-6" /> : entry.status === 'floating' ? <RotateCw className="h-6 w-6" /> : String(entry.waiting_number ?? index + 1).padStart(2, '0')}
+                    return <article data-queue-authenticated-plate={isAuthenticatedPlate ? 'true' : undefined} key={entry.id} onClick={() => { onEntryClick?.(entry); if (isAuthenticatedPlate) onNotificationClick?.(); }} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { onEntryClick?.(entry); if (isAuthenticatedPlate) onNotificationClick?.(); } }} role={onEntryClick || isAuthenticatedPlate ? 'button' : undefined} tabIndex={onEntryClick || isAuthenticatedPlate ? 0 : undefined} style={serving ? { ...servingCardColors(entry.serving_at, now, greenServing), gridColumn: entry.direction === 'OUT' ? 2 : 1, gridRow: (entry.direction === 'OUT' ? servingOutEntries : servingInEntries).indexOf(entry) + 1 } : isArrived ? { backgroundColor: '#FAF5FF', borderColor: '#D8B4FE', color: '#6B21A8' } : isStandby ? { backgroundColor: '#FEFCE8', borderColor: '#FACC15', color: '#854D0E' } : isFloating ? { backgroundColor: '#FFF7ED', borderColor: '#FDBA74', color: '#9A3412' } : activeStatus ? activeQueueCardColors() : undefined} className={`flex items-center gap-3 rounded-xl border px-3 py-3 sm:gap-4 sm:px-4 ${pulseClass} ${serving ? 'queue-serving-card' : isArrived ? 'border-purple-300 bg-purple-50' : isStandby ? 'border-yellow-300 bg-yellow-50' : isFloating ? 'border-orange-300 bg-orange-50' : activeStatus ? 'border-blue-200 bg-blue-50' : 'border-[#dfe3e8] bg-[#f8f9fa]'} ${onEntryClick || isAuthenticatedPlate ? 'cursor-pointer transition hover:brightness-95' : ''}`}>
+                        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-lg sm:h-12 sm:w-12 sm:text-xl ${serving ? '' : isArrived ? 'bg-purple-500 text-white' : isStandby ? 'bg-yellow-400 text-yellow-950' : isFloating ? 'bg-orange-500 text-white' : activeStatus ? 'bg-[#3E9AF4] text-white' : 'bg-[#e5e8ec] text-[#536170]'}`} style={{ fontWeight: 900, ...(serving ? servingAccentColors(entry.serving_at, now, greenServing) : {}) }}>
+                            {serving ? <Truck className="h-7 w-7" /> : entry.status === 'standby' ? <Pause className="h-6 w-6 text-white" /> : entry.status === 'calling' ? <Megaphone className="h-6 w-6" /> : entry.status === 'floating' ? <RotateCwFadingClock className="h-6 w-6" /> : entry.status === 'arrived' ? <ScanQrCode className="h-6 w-6" /> : String(entry.waiting_number ?? index + 1).padStart(2, '0')}
                         </div>
                         <div className="min-w-0 flex-1">
                             <p className={`${serving ? 'whitespace-nowrap' : 'break-all'} text-2xl leading-tight sm:text-3xl`} style={{ fontWeight: 800, letterSpacing: '0.04em', color: serving ? servingPlateTextColor() : '#202a35' }}>{entry.plate_no}</p>
-                            <p className={`mt-1 flex items-center gap-2 text-xs sm:text-sm ${serving ? '' : isStandby ? 'text-yellow-700' : activeStatus ? 'text-blue-700' : 'text-[#68737b]'}`} style={{ fontWeight: 700, ...(serving ? { color: servingAccentColors(entry.serving_at, now, greenServing).color } : isStandby || activeStatus ? { color: activeColor } : {}) }}>
-                                {serving ? (greenServing ? 'NOW SERVING' : servingRuntime(entry.serving_at, now)) : isStandby || activeStatus ? `${activeQueueLabel(entry)} - ${activeQueueRuntime(entry, now)}` : 'Waiting'}
+                            <p className={`mt-1 flex items-center gap-2 text-xs sm:text-sm ${serving ? '' : isArrived ? 'text-purple-700' : isStandby ? 'text-yellow-700' : activeStatus ? 'text-blue-700' : 'text-[#68737b]'}`} style={{ fontWeight: 700, ...(serving ? { color: servingAccentColors(entry.serving_at, now, greenServing).color } : isArrived ? { color: '#7E22CE' } : isStandby || activeStatus ? { color: activeColor } : {}) }}>
+                                {serving ? (greenServing ? 'NOW SERVING' : servingRuntime(entry.serving_at, now)) : isArrived ? 'Arrived' : isStandby || activeStatus ? `${activeQueueLabel(entry)} - ${activeQueueRuntime(entry, now)}` : 'Waiting'}
                                 {isStandby && entry.standby_code && <span className="rounded-md bg-yellow-100 px-2 py-0.5 text-[11px] font-black tracking-wide text-yellow-800">{entry.standby_code}</span>}
                             </p>
                         </div>
@@ -125,8 +128,8 @@ function QueuePanel({ title, direction, entries, kind, servingCapacity = 0, now,
                                 {notificationCount > 0 && <span className="absolute -right-1 -top-1 flex h-3 min-w-3 items-center justify-center rounded-full bg-red-600 px-0.5 text-[7px] font-black leading-none text-white ring-1 ring-[#3E9AF4]">{notificationCount > 99 ? '99+' : notificationCount}</span>}
                             </span>}
                             <div className="flex flex-col items-center gap-1">
-                                <span className={`rounded-md px-3 py-1.5 text-sm font-black tracking-wide ${serving ? '' : isStandby ? 'bg-yellow-100 text-yellow-800' : isFloating ? 'bg-orange-100 text-orange-700' : activeStatus ? 'bg-blue-100 text-blue-700' : 'bg-[#e5e8ec] text-[#536170]'}`} style={serving ? servingAccentColors(entry.serving_at, now, greenServing) : undefined}>{entry.direction ?? direction}</span>
-                                <span className="text-xs font-black tracking-wide" style={{ color: serving ? servingAccentColors(entry.serving_at, now, greenServing).color : isStandby ? '#A16207' : isFloating ? '#C2410C' : activeStatus ? '#1D4ED8' : '#536170' }}>{queueSizeType(entry)}</span>
+                                <span className={`rounded-md px-3 py-1.5 text-sm font-black tracking-wide ${serving ? '' : isArrived ? 'bg-purple-100 text-purple-700' : isStandby ? 'bg-yellow-100 text-yellow-800' : isFloating ? 'bg-orange-100 text-orange-700' : activeStatus ? 'bg-blue-100 text-blue-700' : 'bg-[#e5e8ec] text-[#536170]'}`} style={serving ? servingAccentColors(entry.serving_at, now, greenServing) : undefined}>{entry.direction ?? direction}</span>
+                                <span className="text-xs font-black tracking-wide" style={{ color: serving ? servingAccentColors(entry.serving_at, now, greenServing).color : isArrived ? '#7E22CE' : isStandby ? '#A16207' : isFloating ? '#C2410C' : activeStatus ? '#1D4ED8' : '#536170' }}>{queueSizeType(entry)}</span>
                             </div>
                         </div>
                     </article>;
@@ -151,10 +154,17 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
     const [notifications, setNotifications] = useState<QueueNotification[]>([]);
     const [notificationsOpen, setNotificationsOpen] = useState(false);
     const [notificationCount, setNotificationCount] = useState(0);
+    const [arrivalQr, setArrivalQr] = useState<{ token: string; tokenId: number; callingCount: number } | null>(null);
+    const [arrivalQrOpen, setArrivalQrOpen] = useState(false);
+    const [arrivalQrPosition, setArrivalQrPosition] = useState({ right: 20, bottom: 20 });
+    const [qrWalkthroughPending, setQrWalkthroughPending] = useState(false);
     const [expandedNotificationIds, setExpandedNotificationIds] = useState<number[]>([]);
     const notificationsInitializedRef = useRef(false);
     const knownNotificationIdsRef = useRef<Set<number>>(new Set());
     const notificationsOpenRef = useRef(false);
+    const arrivalQrTokenIdRef = useRef<number | null>(null);
+    const arrivalQrLoadedRef = useRef(false);
+    const arrivalQrDragRef = useRef<{ x: number; y: number; right: number; bottom: number } | null>(null);
     const time = new Intl.DateTimeFormat('en-PH', { hour: '2-digit', minute: '2-digit', hour12: true }).format(now);
     const date = new Intl.DateTimeFormat('en-PH', { weekday: 'long', month: 'long', day: '2-digit', year: 'numeric' }).format(now);
     const mobileDateParts = new Intl.DateTimeFormat('en-PH', { weekday: 'short', month: '2-digit', day: '2-digit', year: '2-digit' }).formatToParts(now);
@@ -162,6 +172,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
     const mobileDate = `${mobileDatePart('weekday').toUpperCase()}, ${mobileDatePart('month')}-${mobileDatePart('day')}-${mobileDatePart('year')}`;
     const normalizedVisiblePlate = normalizePlate(visiblePlateNo);
     const walkthroughStorageKey = normalizedVisiblePlate ? `tbs_queue_walkthrough_completed:${normalizedVisiblePlate}` : null;
+    const hasCallingVisiblePlate = normalizedVisiblePlate !== '' && [...queue.waiting_in, ...queue.waiting_out].some((entry) => entry.status === 'calling' && normalizePlate(entry.plate_no) === normalizedVisiblePlate);
     useEffect(() => {
         if (!walkthroughStorageKey || typeof window === 'undefined') return;
         setIsFirstWalkthrough(window.sessionStorage.getItem(walkthroughStorageKey) !== '1');
@@ -175,7 +186,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
             return;
         }
         const updateTarget = () => {
-            const selector = tutorialStep === 1 ? '[data-queue-notification-bell="true"]' : '[data-queue-authenticated-plate="true"]';
+            const selector = tutorialStep === 1 ? '[data-queue-notification-bell="true"]' : tutorialStep === 2 ? '[data-queue-authenticated-plate="true"]' : '[data-queue-arrival-qr="true"]';
             const element = document.querySelector<HTMLElement>(selector);
             if (!element) return;
             element.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -184,7 +195,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
         updateTarget();
         window.addEventListener('resize', updateTarget);
         return () => window.removeEventListener('resize', updateTarget);
-    }, [tutorialStep, visiblePlateNo, queue]);
+    }, [tutorialStep, visiblePlateNo, queue, arrivalQr]);
     const displayNotificationCount = notificationCount;
 
     const loadNotifications = async (resetExpansion = false) => {
@@ -215,6 +226,47 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
         }
     };
 
+    const loadArrivalQr = async () => {
+        if (!showNotifications || !normalizedVisiblePlate) return;
+        try {
+            const response = await axios.get('/api/queue/arrival-qr');
+            const data = response.data;
+            if (!data?.active) {
+                setArrivalQr(null);
+                setArrivalQrOpen(false);
+                arrivalQrTokenIdRef.current = null;
+                return;
+            }
+            const next = { token: String(data.token), tokenId: Number(data.token_id), callingCount: Number(data.calling_count ?? 1) };
+            const isNewToken = arrivalQrLoadedRef.current && arrivalQrTokenIdRef.current !== next.tokenId;
+            arrivalQrTokenIdRef.current = next.tokenId;
+            arrivalQrLoadedRef.current = true;
+            setArrivalQr(next);
+            const walkthroughCompleted = typeof window !== 'undefined' && walkthroughStorageKey ? window.sessionStorage.getItem(walkthroughStorageKey) === '1' : false;
+            if (isNewToken && walkthroughCompleted) setArrivalQrOpen(true);
+        } catch (error: any) {
+            if (error?.response?.status === 401) onSessionExpired?.();
+        }
+    };
+
+    const handleArrivalQrPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        arrivalQrDragRef.current = { x: event.clientX, y: event.clientY, right: arrivalQrPosition.right, bottom: arrivalQrPosition.bottom };
+    };
+
+    const handleArrivalQrPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
+        const start = arrivalQrDragRef.current;
+        if (!start) return;
+        setArrivalQrPosition({
+            right: Math.max(8, Math.min(window.innerWidth - 72, start.right - (event.clientX - start.x))),
+            bottom: Math.max(8, Math.min(window.innerHeight - 72, start.bottom - (event.clientY - start.y))),
+        });
+    };
+
+    const handleArrivalQrPointerUp = () => {
+        arrivalQrDragRef.current = null;
+    };
+
     const formatNotificationDate = (value: string) => {
         const parts = new Intl.DateTimeFormat('en-US', {
             month: 'short', day: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true,
@@ -238,6 +290,15 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
         loadNotifications(true);
     };
 
+    const closeNotifications = () => {
+        notificationsOpenRef.current = false;
+        setNotificationsOpen(false);
+        if (qrWalkthroughPending && hasCallingVisiblePlate) {
+            setQrWalkthroughPending(false);
+            setTutorialStep(3);
+        }
+    };
+
     const dismissRulesAndStartTutorial = () => {
         if (!allowRulesDismiss) return;
         setRulesOpen(false);
@@ -251,10 +312,11 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
         const iconClass = 'h-5 w-5 shrink-0';
         if (status === 'calling') return <Megaphone className={iconClass} />;
         if (status === 'standby') return <Pause className={`${iconClass} text-white`} />;
-        if (status === 'floating') return <RotateCw className={iconClass} />;
+        if (status === 'floating') return <RotateCwFadingClock className={iconClass} />;
         if (status === 'forfeited') return <CircleX className={iconClass} />;
         if (status === 'completed') return <CheckCircle2 className={iconClass} />;
-        if (status === 'serving' || status === 'arrived') return <Truck className={iconClass} />;
+        if (status === 'arrived') return <ScanQrCode className={iconClass} />;
+        if (status === 'serving') return <Truck className={iconClass} />;
         if (status === 'waiting') return <List className={iconClass} />;
         return <BellRing className={iconClass} />;
     };
@@ -265,7 +327,8 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
         if (status === 'floating') return { card: 'border-orange-300 bg-orange-50', title: 'text-orange-700', icon: 'bg-orange-500 text-white' };
         if (status === 'forfeited') return { card: 'border-red-300 bg-red-50', title: 'text-red-700', icon: 'bg-red-500 text-white' };
         if (status === 'completed') return { card: 'border-emerald-200 bg-emerald-50', title: 'text-emerald-700', icon: 'bg-emerald-100 text-emerald-700' };
-        if (status === 'serving' || status === 'arrived') return { card: 'border-emerald-200 bg-emerald-50', title: 'text-emerald-700', icon: 'bg-emerald-100 text-emerald-700' };
+        if (status === 'arrived') return { card: 'border-purple-300 bg-purple-50', title: 'text-purple-700', icon: 'bg-purple-100 text-purple-700' };
+        if (status === 'serving') return { card: 'border-emerald-200 bg-emerald-50', title: 'text-emerald-700', icon: 'bg-emerald-100 text-emerald-700' };
         return { card: 'border-[#dfe3e8] bg-[#f8f9fa]', title: 'text-[#536170]', icon: 'bg-[#e5e8ec] text-[#536170]' };
     };
 
@@ -306,10 +369,12 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
         };
         refresh();
         loadNotifications();
+        loadArrivalQr();
         const timer = window.setInterval(refresh, 5000);
         const notificationTimer = window.setInterval(loadNotifications, 5000);
-        return () => { active = false; window.clearInterval(timer); window.clearInterval(notificationTimer); };
-    }, [showNotifications]);
+        const arrivalQrTimer = window.setInterval(loadArrivalQr, 3000);
+        return () => { active = false; window.clearInterval(timer); window.clearInterval(notificationTimer); window.clearInterval(arrivalQrTimer); };
+    }, [showNotifications, normalizedVisiblePlate]);
 
     return (
         <>
@@ -356,6 +421,39 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                     </aside>
                 </div>
             </main>
+            {showNotifications && normalizedVisiblePlate && arrivalQr && (
+                <>
+                    <button
+                        data-queue-arrival-qr="true"
+                        type="button"
+                        onPointerDown={handleArrivalQrPointerDown}
+                        onPointerMove={handleArrivalQrPointerMove}
+                        onPointerUp={handleArrivalQrPointerUp}
+                        onClick={() => setArrivalQrOpen(true)}
+                        className="queue-arrival-qr-pulse fixed z-30 flex h-14 w-14 touch-none items-center justify-center overflow-hidden rounded-full bg-purple-600 text-white shadow-xl ring-4 ring-purple-200 transition hover:bg-purple-700"
+                        style={{ right: arrivalQrPosition.right, bottom: arrivalQrPosition.bottom }}
+                        aria-label="Open arrival QR code"
+                    >
+                        <ScanQrCode className="h-7 w-7" />
+                        <span className="queue-arrival-qr-scan-line pointer-events-none absolute left-1/4 right-1/4 h-0.5 rounded-full bg-white shadow-[0_0_5px_rgba(255,255,255,.95)]" aria-hidden="true" />
+                    </button>
+                    {arrivalQrOpen && (
+                        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/35 px-4 py-6" role="dialog" aria-modal="true" aria-labelledby="arrival-qr-title">
+                            <div className="w-full max-w-sm rounded-2xl bg-white p-5 text-center shadow-2xl">
+                                <div className="flex items-center justify-between gap-3">
+                                    <h2 id="arrival-qr-title" className="text-lg font-black text-purple-800">Present QR Code</h2>
+                                    <button type="button" onClick={() => setArrivalQrOpen(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close arrival QR code"><X className="h-5 w-5" /></button>
+                                </div>
+                                <p className="mt-2 text-sm text-slate-600">Show this QR code to the TBS Guard when your truck arrives at the yard. {arrivalQr.callingCount > 1 ? `${arrivalQr.callingCount} calling records will be marked arrived.` : ''}</p>
+                                <div className="mx-auto mt-5 flex w-fit rounded-xl border-4 border-purple-100 bg-white p-3">
+                                    <QRCodeSVG value={arrivalQr.token} size={240} level="H" includeMargin />
+                                </div>
+                                <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-purple-50 px-3 py-1.5 text-xs font-bold text-purple-700"><ScanQrCode className="h-4 w-4" /> One-time arrival QR</div>
+                            </div>
+                        </div>
+                    )}
+                </>
+            )}
             {tutorialStep && tutorialTarget && (
                 <>
                     <svg className="pointer-events-auto fixed inset-0 z-[60] h-full w-full" aria-hidden="true">
@@ -363,11 +461,11 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                             <mask id="queue-tutorial-mask">
                                 <rect width="100%" height="100%" fill="white" />
                                 <rect
-                                    x={Math.max(0, tutorialTarget.left - (tutorialStep === 1 ? 18 : 12))}
-                                    y={Math.max(0, tutorialTarget.top - (tutorialStep === 1 ? 18 : 12))}
-                                    width={tutorialTarget.width + (tutorialStep === 1 ? 36 : 24)}
-                                    height={tutorialTarget.height + (tutorialStep === 1 ? 36 : 24)}
-                                    rx={tutorialStep === 1 ? Math.max(tutorialTarget.width, tutorialTarget.height) / 2 + 18 : 18}
+                                    x={Math.max(0, tutorialTarget.left - (tutorialStep === 1 || tutorialStep === 3 ? 18 : 12))}
+                                    y={Math.max(0, tutorialTarget.top - (tutorialStep === 1 || tutorialStep === 3 ? 18 : 12))}
+                                    width={tutorialTarget.width + (tutorialStep === 1 || tutorialStep === 3 ? 36 : 24)}
+                                    height={tutorialTarget.height + (tutorialStep === 1 || tutorialStep === 3 ? 36 : 24)}
+                                    rx={tutorialStep === 1 || tutorialStep === 3 ? Math.max(tutorialTarget.width, tutorialTarget.height) / 2 + 18 : 18}
                                     fill="black"
                                 />
                             </mask>
@@ -376,29 +474,41 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                     </svg>
                     <div
                         className="fixed z-[61]"
-                        style={{ top: tutorialTarget.top - (tutorialStep === 1 ? 18 : 12), left: tutorialTarget.left - (tutorialStep === 1 ? 18 : 12), width: tutorialTarget.width + (tutorialStep === 1 ? 36 : 24), height: tutorialTarget.height + (tutorialStep === 1 ? 36 : 24), borderRadius: tutorialStep === 1 ? '9999px' : '18px' }}
+                        style={{ top: tutorialTarget.top - (tutorialStep === 1 || tutorialStep === 3 ? 18 : 12), left: tutorialTarget.left - (tutorialStep === 1 || tutorialStep === 3 ? 18 : 12), width: tutorialTarget.width + (tutorialStep === 1 || tutorialStep === 3 ? 36 : 24), height: tutorialTarget.height + (tutorialStep === 1 || tutorialStep === 3 ? 36 : 24), borderRadius: tutorialStep === 1 || tutorialStep === 3 ? '9999px' : '18px' }}
                         onClick={(event) => {
                             event.stopPropagation();
-                            if (tutorialStep === 2) openNotifications(true);
-                            if (tutorialStep === 1 && !isFirstWalkthrough) openNotifications();
+                            if (tutorialStep === 2) {
+                                openNotifications();
+                                if (hasCallingVisiblePlate) setQrWalkthroughPending(true);
+                                else if (walkthroughStorageKey && typeof window !== 'undefined') window.sessionStorage.setItem(walkthroughStorageKey, '1');
+                            }
+                            if (tutorialStep === 3) {
+                                setArrivalQrOpen(true);
+                                setTutorialStep(null);
+                                if (walkthroughStorageKey && typeof window !== 'undefined') window.sessionStorage.setItem(walkthroughStorageKey, '1');
+                            }
+                            if (tutorialStep === 1 && !isFirstWalkthrough) {
+                                openNotifications();
+                                if (hasCallingVisiblePlate) setQrWalkthroughPending(true);
+                            }
                         }}
-                        role={tutorialStep === 2 || (tutorialStep === 1 && !isFirstWalkthrough) ? 'button' : undefined}
-                        tabIndex={tutorialStep === 2 || (tutorialStep === 1 && !isFirstWalkthrough) ? 0 : -1}
-                        aria-label={tutorialStep === 2 ? 'Open notifications for this plate' : tutorialStep === 1 && !isFirstWalkthrough ? 'Open notifications' : undefined}
+                        role={tutorialStep === 2 || tutorialStep === 3 || (tutorialStep === 1 && !isFirstWalkthrough) ? 'button' : undefined}
+                        tabIndex={tutorialStep === 2 || tutorialStep === 3 || (tutorialStep === 1 && !isFirstWalkthrough) ? 0 : -1}
+                        aria-label={tutorialStep === 3 ? 'Open arrival QR code' : tutorialStep === 2 ? 'Open notifications for this plate' : tutorialStep === 1 && !isFirstWalkthrough ? 'Open notifications' : undefined}
                     />
                     <div
                         className="fixed z-[62] w-[calc(100%-2rem)] max-w-xs rounded-2xl bg-white p-4 text-center shadow-2xl"
                         style={{
-                            top: tutorialStep === 1 ? Math.min(window.innerHeight - 190, tutorialTarget.bottom + 14) : Math.max(16, tutorialTarget.top - 175),
+                            top: tutorialStep === 3 ? Math.max(16, tutorialTarget.top - 150) : tutorialStep === 1 ? Math.min(window.innerHeight - 190, tutorialTarget.bottom + 14) : Math.max(16, tutorialTarget.top - 175),
                             left: tutorialTooltipLeft,
                         }}
                         role="dialog"
                         aria-label="Queue notification tutorial"
                     >
                         <span className={`absolute h-4 w-4 rotate-45 bg-white ${tutorialStep === 1 ? '-top-2 right-7' : '-bottom-2'}`} style={tutorialStep === 1 ? undefined : { left: tutorialTooltipArrowLeft }} />
-                        {tutorialStep === 1 && !isFirstWalkthrough && <button type="button" onClick={() => setTutorialStep(null)} className="absolute right-3 top-3 rounded-lg p-1 text-[#68737b] hover:bg-gray-100" aria-label="Close notification guide"><X className="h-4 w-4" /></button>}
-                        <p className="text-lg font-black text-[#202a35]">{tutorialStep === 1 && !isFirstWalkthrough ? 'Your Notifications' : tutorialStep === 1 ? 'Your notifications' : 'Open your notifications'}</p>
-                        <p className="mt-2 text-sm leading-6 text-[#68737b]">{tutorialStep === 1 && !isFirstWalkthrough ? "Be sure to check your truck's notifications regularly to stay informed." : tutorialStep === 1 ? "Click the bell icon to see your truck's notifications and updates. Please check them regularly to stay informed." : 'Click your plate number box to open its notifications.'}</p>
+                        {tutorialStep === 1 && !isFirstWalkthrough && <button type="button" onClick={() => { if (hasCallingVisiblePlate) setTutorialStep(3); else setTutorialStep(null); }} className="absolute right-3 top-3 rounded-lg p-1 text-[#68737b] hover:bg-gray-100" aria-label="Close notification guide"><X className="h-4 w-4" /></button>}
+                        <p className="text-lg font-black text-[#202a35]">{tutorialStep === 1 && !isFirstWalkthrough ? 'Your Notifications' : tutorialStep === 1 ? 'Your notifications' : tutorialStep === 2 ? 'Your plate number' : 'Your arrival QR code'}</p>
+                        <p className="mt-2 text-sm leading-6 text-[#68737b]">{tutorialStep === 1 && !isFirstWalkthrough ? "Be sure to check your truck's notifications regularly to stay informed." : tutorialStep === 1 ? "Click the bell icon to see your truck's notifications and updates. Please check them regularly to stay informed." : tutorialStep === 2 ? 'Click your plate number box to open its notifications.' : 'Show this QR code to the TBS Guard when your truck arrives.'}</p>
                         {tutorialStep === 1 && isFirstWalkthrough && <button type="button" onClick={() => setTutorialStep(2)} className="mt-4 rounded-lg bg-[#3E9AF4] px-6 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#2785dc]">Next</button>}
                     </div>
                 </>
@@ -410,7 +520,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                             <div>
                                 <h2 id="queue-notifications-title" className="text-xl font-black">Notifications</h2>
                             </div>
-                            <button type="button" onClick={() => { notificationsOpenRef.current = false; setNotificationsOpen(false); }} className="rounded-lg p-2 hover:bg-white/15" aria-label="Close notifications"><X className="h-5 w-5" /></button>
+                            <button type="button" onClick={closeNotifications} className="rounded-lg p-2 hover:bg-white/15" aria-label="Close notifications"><X className="h-5 w-5" /></button>
                         </div>
                         <div className="overflow-y-auto p-4 sm:p-5">
                             {notifications.length === 0 ? <p className="py-8 text-center text-sm text-[#68737b]">No notifications yet.</p> : <div className="space-y-3">
