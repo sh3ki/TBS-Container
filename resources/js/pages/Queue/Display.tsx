@@ -154,7 +154,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
     const [notifications, setNotifications] = useState<QueueNotification[]>([]);
     const [notificationsOpen, setNotificationsOpen] = useState(false);
     const [notificationCount, setNotificationCount] = useState(0);
-    const [arrivalQr, setArrivalQr] = useState<{ token: string; tokenId: number; callingCount: number } | null>(null);
+    const [arrivalQr, setArrivalQr] = useState<{ token: string; tokenId: number; activeCount: number } | null>(null);
     const [arrivalQrOpen, setArrivalQrOpen] = useState(false);
     const [arrivalQrPosition, setArrivalQrPosition] = useState({ right: 20, bottom: 20 });
     const [qrWalkthroughPending, setQrWalkthroughPending] = useState(false);
@@ -172,7 +172,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
     const mobileDate = `${mobileDatePart('weekday').toUpperCase()}, ${mobileDatePart('month')}-${mobileDatePart('day')}-${mobileDatePart('year')}`;
     const normalizedVisiblePlate = normalizePlate(visiblePlateNo);
     const walkthroughStorageKey = normalizedVisiblePlate ? `tbs_queue_walkthrough_completed:${normalizedVisiblePlate}` : null;
-    const hasCallingVisiblePlate = normalizedVisiblePlate !== '' && [...queue.waiting_in, ...queue.waiting_out].some((entry) => entry.status === 'calling' && normalizePlate(entry.plate_no) === normalizedVisiblePlate);
+    const hasArrivalQrVisiblePlate = normalizedVisiblePlate !== '' && [...queue.waiting_in, ...queue.waiting_out].some((entry) => (entry.status === 'calling' || entry.status === 'floating') && normalizePlate(entry.plate_no) === normalizedVisiblePlate);
     useEffect(() => {
         if (!walkthroughStorageKey || typeof window === 'undefined') return;
         setIsFirstWalkthrough(window.sessionStorage.getItem(walkthroughStorageKey) !== '1');
@@ -237,7 +237,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                 arrivalQrTokenIdRef.current = null;
                 return;
             }
-            const next = { token: String(data.token), tokenId: Number(data.token_id), callingCount: Number(data.calling_count ?? 1) };
+            const next = { token: String(data.token), tokenId: Number(data.token_id), activeCount: Number(data.active_count ?? 1) };
             const isNewToken = arrivalQrLoadedRef.current && arrivalQrTokenIdRef.current !== next.tokenId;
             arrivalQrTokenIdRef.current = next.tokenId;
             arrivalQrLoadedRef.current = true;
@@ -293,7 +293,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
     const closeNotifications = () => {
         notificationsOpenRef.current = false;
         setNotificationsOpen(false);
-        if (qrWalkthroughPending && hasCallingVisiblePlate) {
+        if (qrWalkthroughPending && hasArrivalQrVisiblePlate) {
             setQrWalkthroughPending(false);
             setTutorialStep(3);
         }
@@ -444,7 +444,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                                     <h2 id="arrival-qr-title" className="text-lg font-black text-purple-800">Present QR Code</h2>
                                     <button type="button" onClick={() => setArrivalQrOpen(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close arrival QR code"><X className="h-5 w-5" /></button>
                                 </div>
-                                <p className="mt-2 text-sm text-slate-600">Show this QR code to the TBS Guard when your truck arrives at the yard. {arrivalQr.callingCount > 1 ? `${arrivalQr.callingCount} calling records will be marked arrived.` : ''}</p>
+                                <p className="mt-2 text-sm text-slate-600">Show this QR code to the TBS Guard when your truck arrives at the yard. {arrivalQr.activeCount > 1 ? `${arrivalQr.activeCount} Calling/Floating records will be marked arrived.` : ''}</p>
                                 <div className="mx-auto mt-5 flex w-fit rounded-xl border-4 border-purple-100 bg-white p-3">
                                     <QRCodeSVG value={arrivalQr.token} size={240} level="H" includeMargin />
                                 </div>
@@ -479,7 +479,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                             event.stopPropagation();
                             if (tutorialStep === 2) {
                                 openNotifications();
-                                if (hasCallingVisiblePlate) setQrWalkthroughPending(true);
+                                if (hasArrivalQrVisiblePlate) setQrWalkthroughPending(true);
                                 else if (walkthroughStorageKey && typeof window !== 'undefined') window.sessionStorage.setItem(walkthroughStorageKey, '1');
                             }
                             if (tutorialStep === 3) {
@@ -489,7 +489,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                             }
                             if (tutorialStep === 1 && !isFirstWalkthrough) {
                                 openNotifications();
-                                if (hasCallingVisiblePlate) setQrWalkthroughPending(true);
+                                if (hasArrivalQrVisiblePlate) setQrWalkthroughPending(true);
                             }
                         }}
                         role={tutorialStep === 2 || tutorialStep === 3 || (tutorialStep === 1 && !isFirstWalkthrough) ? 'button' : undefined}
@@ -506,7 +506,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                         aria-label="Queue notification tutorial"
                     >
                         <span className={`absolute h-4 w-4 rotate-45 bg-white ${tutorialStep === 1 ? '-top-2 right-7' : '-bottom-2'}`} style={tutorialStep === 1 ? undefined : { left: tutorialTooltipArrowLeft }} />
-                        {tutorialStep === 1 && !isFirstWalkthrough && <button type="button" onClick={() => { if (hasCallingVisiblePlate) setTutorialStep(3); else setTutorialStep(null); }} className="absolute right-3 top-3 rounded-lg p-1 text-[#68737b] hover:bg-gray-100" aria-label="Close notification guide"><X className="h-4 w-4" /></button>}
+                        {tutorialStep === 1 && !isFirstWalkthrough && <button type="button" onClick={() => { if (hasArrivalQrVisiblePlate) setTutorialStep(3); else setTutorialStep(null); }} className="absolute right-3 top-3 rounded-lg p-1 text-[#68737b] hover:bg-gray-100" aria-label="Close notification guide"><X className="h-4 w-4" /></button>}
                         {tutorialStep === 3 && <button type="button" onClick={() => setTutorialStep(null)} className="absolute right-3 top-3 rounded-lg p-1 text-[#68737b] hover:bg-gray-100" aria-label="Close arrival QR guide"><X className="h-4 w-4" /></button>}
                         <p className="text-lg font-black text-[#202a35]">{tutorialStep === 1 && !isFirstWalkthrough ? 'Your Notifications' : tutorialStep === 1 ? 'Your notifications' : tutorialStep === 2 ? 'Your plate number' : 'Your arrival QR code'}</p>
                         <p className="mt-2 text-sm leading-6 text-[#68737b]">{tutorialStep === 1 && !isFirstWalkthrough ? "Be sure to check your truck's notifications regularly to stay informed." : tutorialStep === 1 ? "Click the bell icon to see your truck's notifications and updates. Please check them regularly to stay informed." : tutorialStep === 2 ? 'Click your plate number box to open its notifications.' : 'Show this QR code to the TBS Guard when your truck arrives.'}</p>
