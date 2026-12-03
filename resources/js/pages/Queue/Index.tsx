@@ -509,7 +509,7 @@ function QueueColumn({
                             ) : entry.status === 'floating' ? (
                                 <RotateCwFadingClock className="h-5 w-5" />
                             ) : entry.status === 'arrived' ? (
-                                <ScanQrCode className="h-5 w-5" />
+                                <ScanQrCode className="h-5 w-5 text-white" />
                             ) : (
                                 String(
                                     entry.waiting_number ?? index + 1,
