@@ -88,6 +88,7 @@ Route::get('/queue/standby-statuses', [GateinoutController::class, 'getQueueStan
     ->middleware('auth');
 Route::get('/queue/session', [QueueDisplayController::class, 'session']);
 Route::get('/queue/notifications', [QueueDisplayController::class, 'notifications']);
+Route::get('/queue/arrival-qr', [QueueDisplayController::class, 'arrivalQr']);
 Route::post('/queue/login', [QueueDisplayController::class, 'login']);
 Route::post('/queue/logout', [QueueDisplayController::class, 'logout']);
 Route::get('/queue-internal/session', [QueueInternalController::class, 'session']);
@@ -144,6 +145,7 @@ Route::prefix('guard')->group(function () {
     Route::get('/queue/entry/{entryId}', [GuardScanController::class, 'queueEntryDetails']);
     Route::get('/queue-capacity', [GuardScanController::class, 'queueCapacity']);
     Route::post('/queue/status', [GuardScanController::class, 'updateQueueStatus']);
+    Route::post('/queue/scan-arrival-qr', [GuardScanController::class, 'scanArrivalQr']);
     Route::post('/manual-capture', [GuardScanController::class, 'manualCapture']);
     Route::get('/app-update', function () {
         $settings = DB::table('mobile_settings')->where('app_code', 'GUARD')->first();
