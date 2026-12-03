@@ -1,9 +1,9 @@
 import React from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ModernButton } from './ModernButton';
-import { AlertTriangle, CheckCircle, Info, LoaderCircle, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle, Info, LoaderCircle, RotateCwFadingClock, ScanQrCode, XCircle } from 'lucide-react';
 
-export type ConfirmType = 'danger' | 'warning' | 'info' | 'success';
+export type ConfirmType = 'danger' | 'warning' | 'info' | 'success' | 'purple' | 'floating';
 
 interface ModernConfirmDialogProps {
   open: boolean;
@@ -37,6 +37,16 @@ const confirmConfig = {
     icon: CheckCircle,
     color: '#10B981',
     variant: 'add' as const,
+  },
+  purple: {
+    icon: ScanQrCode,
+    color: '#8B5CF6',
+    variant: 'print' as const,
+  },
+  floating: {
+    icon: RotateCwFadingClock,
+    color: '#F97316',
+    variant: 'repo' as const,
   },
 };
 
