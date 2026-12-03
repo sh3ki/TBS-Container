@@ -522,7 +522,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                                 <h2 id="queue-notifications-title" className="text-xl font-black">Notifications</h2>
                             </div>
                             <div className="flex items-center gap-2">
-                                {arrivalQr && <button type="button" onClick={() => { notificationsOpenRef.current = false; setNotificationsOpen(false); setQrWalkthroughPending(false); if (hasArrivalQrVisiblePlate) setTutorialStep(3); else setArrivalQrOpen(true); }} className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-2 text-xs font-black text-white shadow-sm hover:bg-purple-700" aria-label="Open arrival QR code"><ScanQrCode className="h-4 w-4" /> SCAN QR</button>}
+                                {arrivalQr && <button type="button" onClick={() => { notificationsOpenRef.current = false; setNotificationsOpen(false); if (qrWalkthroughPending && hasArrivalQrVisiblePlate) { setQrWalkthroughPending(false); setTutorialStep(3); } else { setQrWalkthroughPending(false); setArrivalQrOpen(true); } }} className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-2 text-xs font-black text-white shadow-sm hover:bg-purple-700" aria-label="Open arrival QR code"><ScanQrCode className="h-4 w-4" /> SCAN QR</button>}
                                 <button type="button" onClick={closeNotifications} className="rounded-lg p-2 hover:bg-white/15" aria-label="Close notifications"><X className="h-5 w-5" /></button>
                             </div>
                         </div>
