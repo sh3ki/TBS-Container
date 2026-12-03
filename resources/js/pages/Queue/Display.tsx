@@ -78,7 +78,7 @@ function useClock() {
     return now;
 }
 
-function QueuePanel({ title, direction, entries, kind, servingCapacity = 0, now, greenServing, onEntryClick, onNotificationClick, visiblePlateNo, notificationCount = 0 }: { title: string; direction?: 'IN' | 'OUT'; entries: QueueEntry[]; kind: 'waiting' | 'serving'; servingCapacity?: number; now: Date; greenServing: boolean; onEntryClick?: (entry: QueueEntry) => void; onNotificationClick?: () => void; visiblePlateNo?: string; notificationCount?: number }) {
+function QueuePanel({ title, direction, entries, kind, servingCapacity = 0, now, greenServing, onEntryClick, onNotificationClick, visiblePlateNo, notificationCount = 0, hideCount = false }: { title: string; direction?: 'IN' | 'OUT'; entries: QueueEntry[]; kind: 'waiting' | 'serving'; servingCapacity?: number; now: Date; greenServing: boolean; onEntryClick?: (entry: QueueEntry) => void; onNotificationClick?: () => void; visiblePlateNo?: string; notificationCount?: number; hideCount?: boolean }) {
     const serving = kind === 'serving';
     const servingInEntries = entries.filter((entry) => entry.direction === 'IN');
     const servingOutEntries = entries.filter((entry) => entry.direction === 'OUT');
@@ -94,7 +94,7 @@ function QueuePanel({ title, direction, entries, kind, servingCapacity = 0, now,
                         {direction ? <><span>{title}</span><Truck className="h-5 w-8 shrink-0 sm:h-6 sm:w-10" strokeWidth={2.5} /><span>{direction}</span></> : title}
                     </h2>
                 </div>
-                <div className="tabular-nums" style={{ color: '#FFFFFF', fontWeight: 900, fontSize: 'clamp(1.8rem, 3vw, 2.75rem)', lineHeight: 1 }}>{serving ? `${String(entries.length).padStart(2, '0')}/${String(servingCapacity).padStart(2, '0')}` : String(entries.length).padStart(2, '0')}</div>
+                {!hideCount && <div className="tabular-nums" style={{ color: '#FFFFFF', fontWeight: 900, fontSize: 'clamp(1.8rem, 3vw, 2.75rem)', lineHeight: 1 }}>{serving ? `${String(entries.length).padStart(2, '0')}/${String(servingCapacity).padStart(2, '0')}` : String(entries.length).padStart(2, '0')}</div>}
             </header>
             <div className={`min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 ${serving ? 'queue-serving-content grid content-start gap-3 sm:gap-4' : 'space-y-3 sm:space-y-4'}`} style={{ backgroundColor: '#FFFFFF', ...(serving ? { '--serving-card-width': servingCardWidth } as CSSProperties : {}) }}>
                 {entries.length === 0 ? (
@@ -406,9 +406,9 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
 
                 <div className="queue-page-content flex min-h-0 w-full flex-1 flex-col gap-4 overflow-y-auto p-3 sm:gap-5 sm:p-6 lg:p-8" style={{ color: '#202a35', boxSizing: 'border-box' }}>
                     <div className="queue-grid grid min-h-0 gap-3 md:gap-4">
-                        <QueuePanel title="WAITING" direction="IN" entries={showAll ? queue.waiting_in : filterWaitingEntries(queue.waiting_in, normalizedVisiblePlate)} kind="waiting" now={now} greenServing={greenServing} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} />
-                        <QueuePanel title="WAITING" direction="OUT" entries={showAll ? queue.waiting_out : filterWaitingEntries(queue.waiting_out, normalizedVisiblePlate)} kind="waiting" now={now} greenServing={greenServing} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} />
-                        <QueuePanel title="SERVING" entries={queue.serving} kind="serving" servingCapacity={servingCapacity} now={now} greenServing={greenServing} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} />
+                        <QueuePanel title="WAITING" direction="IN" entries={showAll ? queue.waiting_in : filterWaitingEntries(queue.waiting_in, normalizedVisiblePlate)} kind="waiting" now={now} greenServing={greenServing} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} hideCount={Boolean(normalizedVisiblePlate)} />
+                        <QueuePanel title="WAITING" direction="OUT" entries={showAll ? queue.waiting_out : filterWaitingEntries(queue.waiting_out, normalizedVisiblePlate)} kind="waiting" now={now} greenServing={greenServing} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} hideCount={Boolean(normalizedVisiblePlate)} />
+                        <QueuePanel title="SERVING" entries={queue.serving} kind="serving" servingCapacity={servingCapacity} now={now} greenServing={greenServing} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} hideCount={Boolean(normalizedVisiblePlate)} />
                     </div>
 
                     <aside className="queue-driver-notice flex shrink-0 items-start gap-3 rounded-xl border border-[#d8dde3] px-4 py-3 shadow-sm sm:items-center sm:px-5" style={{ backgroundColor: '#FFFFFF', color: '#31393C' }}>
@@ -507,6 +507,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                     >
                         <span className={`absolute h-4 w-4 rotate-45 bg-white ${tutorialStep === 1 ? '-top-2 right-7' : '-bottom-2'}`} style={tutorialStep === 1 ? undefined : { left: tutorialTooltipArrowLeft }} />
                         {tutorialStep === 1 && !isFirstWalkthrough && <button type="button" onClick={() => { if (hasCallingVisiblePlate) setTutorialStep(3); else setTutorialStep(null); }} className="absolute right-3 top-3 rounded-lg p-1 text-[#68737b] hover:bg-gray-100" aria-label="Close notification guide"><X className="h-4 w-4" /></button>}
+                        {tutorialStep === 3 && <button type="button" onClick={() => setTutorialStep(null)} className="absolute right-3 top-3 rounded-lg p-1 text-[#68737b] hover:bg-gray-100" aria-label="Close arrival QR guide"><X className="h-4 w-4" /></button>}
                         <p className="text-lg font-black text-[#202a35]">{tutorialStep === 1 && !isFirstWalkthrough ? 'Your Notifications' : tutorialStep === 1 ? 'Your notifications' : tutorialStep === 2 ? 'Your plate number' : 'Your arrival QR code'}</p>
                         <p className="mt-2 text-sm leading-6 text-[#68737b]">{tutorialStep === 1 && !isFirstWalkthrough ? "Be sure to check your truck's notifications regularly to stay informed." : tutorialStep === 1 ? "Click the bell icon to see your truck's notifications and updates. Please check them regularly to stay informed." : tutorialStep === 2 ? 'Click your plate number box to open its notifications.' : 'Show this QR code to the TBS Guard when your truck arrives.'}</p>
                         {tutorialStep === 1 && isFirstWalkthrough && <button type="button" onClick={() => setTutorialStep(2)} className="mt-4 rounded-lg bg-[#3E9AF4] px-6 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#2785dc]">Next</button>}
@@ -520,7 +521,10 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                             <div>
                                 <h2 id="queue-notifications-title" className="text-xl font-black">Notifications</h2>
                             </div>
-                            <button type="button" onClick={closeNotifications} className="rounded-lg p-2 hover:bg-white/15" aria-label="Close notifications"><X className="h-5 w-5" /></button>
+                            <div className="flex items-center gap-2">
+                                {arrivalQr && <button type="button" onClick={() => { notificationsOpenRef.current = false; setNotificationsOpen(false); setQrWalkthroughPending(false); setArrivalQrOpen(true); }} className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-2 text-xs font-black text-white shadow-sm hover:bg-purple-700" aria-label="Open arrival QR code"><ScanQrCode className="h-4 w-4" /> SCAN QR</button>}
+                                <button type="button" onClick={closeNotifications} className="rounded-lg p-2 hover:bg-white/15" aria-label="Close notifications"><X className="h-5 w-5" /></button>
+                            </div>
                         </div>
                         <div className="overflow-y-auto p-4 sm:p-5">
                             {notifications.length === 0 ? <p className="py-8 text-center text-sm text-[#68737b]">No notifications yet.</p> : <div className="space-y-3">
