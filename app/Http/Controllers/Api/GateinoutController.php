@@ -12,8 +12,10 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * Gate In & Out Controller - LEGACY SYSTEM REBUILD
@@ -90,20 +92,20 @@ class GateinoutController extends Controller
     public function getQueueDisplay()
     {
         try {
-            $activeStatuses = ['waiting', 'standby', 'calling', 'floating'];
+            $activeStatuses = ['waiting', 'standby', 'calling', 'arrived', 'floating'];
             $servingCapacity = (int) (DB::table('app_settings')->where('setting_id', 1)->value('serving_capacity') ?? 0);
             $waitingIn = DB::table('queue_entries')
                 ->leftJoin('pre_inventory as queue_pre', 'queue_pre.p_id', '=', 'queue_entries.pre_inventory_id')
                 ->leftJoin('container_size_type as queue_size', 'queue_size.s_id', '=', 'queue_pre.size_type')
                 ->leftJoin('queue_standby_status as queue_standby', 'queue_standby.id', '=', 'queue_entries.standby_id')
                 ->where('queue_entries.direction', 'IN')->whereIn('queue_entries.status', $activeStatuses)->whereNull('queue_entries.completed_at')
-                ->orderBy('queue_entries.waiting_number')->get(['queue_entries.id', 'queue_entries.plate_no', 'queue_entries.status', 'queue_entries.waiting_number', 'queue_entries.booking_time', 'queue_entries.manual_reason', 'queue_entries.manual_guard_user_id', 'queue_entries.calling_at', 'queue_entries.floating_at', DB::raw('COALESCE(' . $this->prefix . 'queue_entries.standby_at, ' . $this->prefix . 'queue_entries.updated_at) as standby_at'), 'queue_standby.code as standby_code', 'queue_size.size as size_type_size', 'queue_size.type as size_type_type']);
+                ->orderBy('queue_entries.waiting_number')->get(['queue_entries.id', 'queue_entries.plate_no', 'queue_entries.status', 'queue_entries.waiting_number', 'queue_entries.booking_time', 'queue_entries.manual_reason', 'queue_entries.manual_guard_user_id', 'queue_entries.calling_at', 'queue_entries.arrived_at', 'queue_entries.floating_at', DB::raw('COALESCE(' . $this->prefix . 'queue_entries.standby_at, ' . $this->prefix . 'queue_entries.updated_at) as standby_at'), 'queue_standby.code as standby_code', 'queue_size.size as size_type_size', 'queue_size.type as size_type_type']);
             $waitingOut = DB::table('queue_entries')
                 ->leftJoin('pre_inventory as queue_pre', 'queue_pre.p_id', '=', 'queue_entries.pre_inventory_id')
                 ->leftJoin('container_size_type as queue_size', 'queue_size.s_id', '=', 'queue_pre.size_type')
                 ->leftJoin('queue_standby_status as queue_standby', 'queue_standby.id', '=', 'queue_entries.standby_id')
                 ->where('queue_entries.direction', 'OUT')->whereIn('queue_entries.status', $activeStatuses)->whereNull('queue_entries.completed_at')
-                ->orderBy('queue_entries.waiting_number')->get(['queue_entries.id', 'queue_entries.plate_no', 'queue_entries.status', 'queue_entries.waiting_number', 'queue_entries.booking_time', 'queue_entries.manual_reason', 'queue_entries.manual_guard_user_id', 'queue_entries.calling_at', 'queue_entries.floating_at', DB::raw('COALESCE(' . $this->prefix . 'queue_entries.standby_at, ' . $this->prefix . 'queue_entries.updated_at) as standby_at'), 'queue_standby.code as standby_code', 'queue_size.size as size_type_size', 'queue_size.type as size_type_type']);
+                ->orderBy('queue_entries.waiting_number')->get(['queue_entries.id', 'queue_entries.plate_no', 'queue_entries.status', 'queue_entries.waiting_number', 'queue_entries.booking_time', 'queue_entries.manual_reason', 'queue_entries.manual_guard_user_id', 'queue_entries.calling_at', 'queue_entries.arrived_at', 'queue_entries.floating_at', DB::raw('COALESCE(' . $this->prefix . 'queue_entries.standby_at, ' . $this->prefix . 'queue_entries.updated_at) as standby_at'), 'queue_standby.code as standby_code', 'queue_size.size as size_type_size', 'queue_size.type as size_type_type']);
             $serving = DB::table('queue_entries')
                 ->leftJoin('pre_inventory as queue_pre', 'queue_pre.p_id', '=', 'queue_entries.pre_inventory_id')
                 ->leftJoin('container_size_type as queue_size', 'queue_size.s_id', '=', 'queue_pre.size_type')
@@ -157,7 +159,7 @@ class GateinoutController extends Controller
             $queueStatuses = $plannerWaiting
                 ? ['calling']
                 : ($validated['status'] === 'waiting'
-                    ? ['waiting', 'calling', 'floating']
+                    ? ['waiting', 'calling', 'arrived', 'floating']
                     : ['serving']);
             $query = DB::table('queue_entries')
                 ->whereIn('status', $queueStatuses)
@@ -233,7 +235,7 @@ class GateinoutController extends Controller
         $userId = $request->user()?->user_id ?? auth()->id();
 
         $entry = DB::transaction(function () use ($validated) {
-            $entry = DB::table('queue_entries')->where('id', $validated['id'])->whereIn('status', ['waiting', 'calling', 'floating'])->lockForUpdate()->first();
+            $entry = DB::table('queue_entries')->where('id', $validated['id'])->whereIn('status', ['waiting', 'calling', 'arrived', 'floating'])->lockForUpdate()->first();
             abort_unless($entry, 404, 'Queue entry not found.');
             $capacity = (int) (DB::table('app_settings')->where('setting_id', 1)->value('serving_capacity') ?? 0);
             $currentServing = (int) DB::table('queue_entries')->where('status', 'serving')->whereNull('completed_at')->count();
@@ -252,7 +254,7 @@ class GateinoutController extends Controller
             }
             array_splice($servingIds, $insertAt, 0, [(int) $entry->id]);
             foreach ($servingIds as $index => $servingId) DB::table('queue_entries')->where('id', $servingId)->update(['serving_number' => $index + 1, 'updated_at' => now()]);
-            $waiting = DB::table('queue_entries')->where('direction', $entry->direction)->whereIn('status', ['waiting', 'standby', 'calling', 'floating'])->orderBy('waiting_number')->orderBy('id')->lockForUpdate()->get(['id']);
+            $waiting = DB::table('queue_entries')->where('direction', $entry->direction)->whereIn('status', ['waiting', 'standby', 'calling', 'arrived', 'floating'])->orderBy('waiting_number')->orderBy('id')->lockForUpdate()->get(['id']);
             foreach ($waiting as $index => $waitingEntry) DB::table('queue_entries')->where('id', $waitingEntry->id)->update(['waiting_number' => $index + 1, 'updated_at' => now()]);
             $servingNumber = (int) DB::table('queue_entries')->where('id', $entry->id)->value('serving_number');
             return ['id' => (int) $entry->id, 'plate_no' => $entry->plate_no, 'direction' => $entry->direction, 'serving_number' => $servingNumber];
@@ -289,7 +291,7 @@ class GateinoutController extends Controller
         $entry = DB::transaction(function () use ($validated) {
             $entry = DB::table('queue_entries')
                 ->where('id', $validated['id'])
-                ->whereIn('status', ['waiting', 'calling', 'floating'])
+            ->whereIn('status', ['waiting', 'calling', 'arrived', 'floating'])
                 ->whereNull('completed_at')
                 ->lockForUpdate()
                 ->first();
@@ -355,13 +357,13 @@ class GateinoutController extends Controller
 
         $validated = $request->validate([
             'id' => ['required', 'integer'],
-            'status' => ['required', 'in:calling,floating,forfeited,standby'],
+            'status' => ['required', 'in:calling,arrived,floating,forfeited,standby'],
             'standby_id' => ['nullable', 'integer', 'exists:queue_standby_status,id'],
             'context' => ['nullable', 'in:planner,admin'],
         ]);
         abort_unless($validated['status'] !== 'standby' || !empty($validated['standby_id']), 422, 'A standby reason is required.');
 
-        $transition = DB::transaction(function () use ($validated) {
+        $transition = DB::transaction(function () use ($validated, $user) {
             $entry = DB::table('queue_entries')->where('id', $validated['id'])->lockForUpdate()->first();
             abort_unless($entry, 404, 'Queue entry not found.');
             $fromStatus = $entry->status;
@@ -387,6 +389,7 @@ class GateinoutController extends Controller
 
             $allowedPreviousStatus = match ($validated['status']) {
                 'calling' => ['waiting', 'standby'],
+                'arrived' => ['calling', 'floating'],
                 'floating' => ['calling'],
                 'forfeited' => ['floating'],
                 'standby' => ['waiting'],
@@ -440,6 +443,40 @@ class GateinoutController extends Controller
                 'updated_at' => $transitionAt,
             ];
             DB::table('queue_entries')->where('id', $entry->id)->update($statusUpdate);
+
+            if ($validated['status'] === 'calling') {
+                $normalizedPlate = strtoupper(preg_replace('/[^A-Z0-9]/', '', (string) $entry->plate_no));
+                $activeQr = DB::table('queue_arrival_qr_tokens')
+                    ->where('normalized_plate', $normalizedPlate)
+                    ->whereNull('consumed_at')
+                    ->lockForUpdate()
+                    ->first();
+                if (!$activeQr) {
+                    $rawToken = Str::random(64);
+                    DB::table('queue_arrival_qr_tokens')->insert([
+                        'normalized_plate' => $normalizedPlate,
+                        'token_hash' => hash('sha256', $rawToken),
+                        'token_encrypted' => Crypt::encryptString($rawToken),
+                        'created_by' => $user->user_id ?? auth()->id(),
+                        'created_at' => $transitionAt,
+                        'updated_at' => $transitionAt,
+                    ]);
+                }
+            }
+            if ($validated['status'] === 'arrived') {
+                $normalizedPlate = strtoupper(preg_replace('/[^A-Z0-9]/', '', (string) $entry->plate_no));
+                $remainingCalling = DB::table('queue_entries')
+                    ->whereRaw("REPLACE(REPLACE(UPPER(plate_no), ' ', ''), '-', '') = ?", [$normalizedPlate])
+                    ->where('status', 'calling')
+                    ->whereNull('completed_at')
+                    ->exists();
+                if (!$remainingCalling) {
+                    DB::table('queue_arrival_qr_tokens')
+                        ->where('normalized_plate', $normalizedPlate)
+                        ->whereNull('consumed_at')
+                        ->update(['consumed_at' => $transitionAt, 'consumed_by' => $user->user_id ?? auth()->id(), 'updated_at' => $transitionAt]);
+                }
+            }
 
             return [
                 'entry' => DB::table('queue_entries')->where('id', $entry->id)->first(),
@@ -605,7 +642,7 @@ class GateinoutController extends Controller
         // within the waiting entries below that protected active block.
         $latestActiveIndex = -1;
         foreach ($queueEntries as $index => $queuedEntry) {
-            if (in_array($queuedEntry->status, ['calling', 'floating'], true)) {
+            if (in_array($queuedEntry->status, ['calling', 'arrived', 'floating'], true)) {
                 $latestActiveIndex = $index;
             }
         }
@@ -745,7 +782,7 @@ class GateinoutController extends Controller
         $entry = DB::table('queue_entries')
             ->where('pre_inventory_id', $preInventoryId)
             ->where('direction', $direction)
-            ->whereIn('status', ['waiting', 'calling', 'floating', 'serving'])
+            ->whereIn('status', ['waiting', 'calling', 'arrived', 'floating', 'serving'])
             ->lockForUpdate()
             ->first();
 
