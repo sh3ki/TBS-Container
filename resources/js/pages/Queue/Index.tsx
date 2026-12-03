@@ -36,9 +36,10 @@ import {
     List,
     Megaphone,
     Pause,
+    ScanQrCode,
     Radio,
-    RotateCw,
-    ScanLine,
+    RotateCwFadingClock,
+    ScanBarcode,
     Settings,
     Truck,
     X,
@@ -223,7 +224,7 @@ function QueueColumn({
     servingId?: number | null;
     onStatus?: (
         entry: QueueEntry,
-        status: 'calling' | 'floating' | 'forfeited' | 'standby',
+        status: 'calling' | 'arrived' | 'floating' | 'forfeited' | 'standby',
     ) => void;
     statusId?: number | null;
     now: Date;
@@ -275,6 +276,7 @@ function QueueColumn({
             list.map((entry, index) => {
                 const activeStatus =
                     entry.status === 'calling' || entry.status === 'floating';
+                const isArrived = entry.status === 'arrived';
                 const isStandby = entry.status === 'standby';
                 const activeColor =
                     activeStatus || isStandby
@@ -283,7 +285,9 @@ function QueueColumn({
                 const pulseClass =
                     entry.status === 'calling'
                         ? 'queue-calling-pulse'
-                        : entry.status === 'floating' ||
+                        : entry.status === 'arrived'
+                          ? 'queue-arrived-pulse'
+                          : entry.status === 'floating' ||
                             entry.status === 'standby'
                           ? 'queue-floating-pulse'
                           : '';
@@ -474,7 +478,9 @@ function QueueColumn({
                                         borderColor: '#FACC15',
                                         color: '#854D0E',
                                     }
-                                  : isFloating
+                                  : isArrived
+                                    ? { backgroundColor: '#FAF5FF', borderColor: '#D8B4FE', color: '#6B21A8' }
+                                    : isFloating
                                     ? {
                                           backgroundColor: '#FFF7ED',
                                           borderColor: '#FDBA74',
@@ -484,10 +490,10 @@ function QueueColumn({
                                       ? activeQueueCardColors()
                                       : undefined
                         }
-                        className={`relative flex items-center gap-3 rounded-lg border px-3 py-3 transition-all duration-200 ease-out ${pulseClass} ${dragging === index && activeGroup === listGroup ? 'scale-[1.02] cursor-grabbing opacity-50 shadow-lg' : canDragEntry ? 'cursor-grab touch-none' : ''} ${dropTarget === index && activeGroup === listGroup ? 'border-t-4 border-t-blue-500' : ''} ${serving ? '' : isStandby ? 'border-yellow-300 bg-yellow-50' : isFloating ? 'border-orange-300 bg-orange-50' : activeStatus ? 'border-blue-200 bg-blue-50' : 'border-[#dfe3e8] bg-[#f8f9fa]'}`}
+                        className={`relative flex items-center gap-3 rounded-lg border px-3 py-3 transition-all duration-200 ease-out ${pulseClass} ${dragging === index && activeGroup === listGroup ? 'scale-[1.02] cursor-grabbing opacity-50 shadow-lg' : canDragEntry ? 'cursor-grab touch-none' : ''} ${dropTarget === index && activeGroup === listGroup ? 'border-t-4 border-t-blue-500' : ''} ${serving ? '' : isArrived ? 'border-purple-300 bg-purple-50' : isStandby ? 'border-yellow-300 bg-yellow-50' : isFloating ? 'border-orange-300 bg-orange-50' : activeStatus ? 'border-blue-200 bg-blue-50' : 'border-[#dfe3e8] bg-[#f8f9fa]'}`}
                     >
                         <div
-                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-sm font-black ${serving ? '' : isStandby ? 'bg-yellow-400 text-white' : isFloating ? 'bg-orange-500 text-white' : activeStatus ? 'bg-[#3E9AF4] text-white' : 'bg-[#e5e8ec] text-[#536170]'}`}
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-sm font-black ${serving ? '' : isArrived ? 'bg-purple-500 text-white' : isStandby ? 'bg-yellow-400 text-white' : isFloating ? 'bg-orange-500 text-white' : activeStatus ? 'bg-[#3E9AF4] text-white' : 'bg-[#e5e8ec] text-[#536170]'}`}
                             style={
                                 serving
                                     ? servingAccentColors(entry.serving_at, now)
@@ -501,7 +507,9 @@ function QueueColumn({
                             ) : entry.status === 'calling' ? (
                                 <Megaphone className="h-5 w-5" />
                             ) : entry.status === 'floating' ? (
-                                <RotateCw className="h-5 w-5" />
+                                <RotateCwFadingClock className="h-5 w-5" />
+                            ) : entry.status === 'arrived' ? (
+                                <ScanQrCode className="h-5 w-5" />
                             ) : (
                                 String(
                                     entry.waiting_number ?? index + 1,
@@ -520,7 +528,7 @@ function QueueColumn({
                                 {entry.plate_no}
                             </p>
                             <p
-                                className={`flex items-center gap-2 text-xs font-bold ${serving ? '' : isStandby ? 'text-yellow-700' : activeStatus ? 'text-blue-700' : 'text-[#68737b]'}`}
+                                className={`flex items-center gap-2 text-xs font-bold ${serving ? '' : isArrived ? 'text-purple-700' : isStandby ? 'text-yellow-700' : activeStatus ? 'text-blue-700' : 'text-[#68737b]'}`}
                                 style={
                                     serving
                                         ? {
@@ -536,7 +544,9 @@ function QueueColumn({
                             >
                                 {serving
                                     ? servingRuntime(entry.serving_at, now)
-                                    : isStandby || activeStatus
+                                    : isArrived
+                                      ? 'Arrived'
+                                      : isStandby || activeStatus
                                       ? `${activeQueueLabel(entry)} - ${activeQueueRuntime(entry, now)}`
                                       : 'Waiting'}
                                 {isStandby && entry.standby_code && (
@@ -604,6 +614,20 @@ function QueueColumn({
                                                 Call
                                             </button>
                                         )}
+                                    {(entry.status === 'calling' || entry.status === 'floating') && (
+                                        <button
+                                            type="button"
+                                            disabled={statusId === entry.id}
+                                            onClick={(event) => {
+                                                event.stopPropagation();
+                                                onStatus?.(entry, 'arrived');
+                                            }}
+                                            className="inline-flex items-center gap-1 rounded-lg bg-purple-500 px-2.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-purple-600 disabled:opacity-60"
+                                        >
+                                            <ScanQrCode className="h-3.5 w-3.5" />
+                                            Arrive
+                                        </button>
+                                    )}
                                     {!plannerMode &&
                                         entry.status === 'calling' && (
                                             <button
@@ -618,7 +642,7 @@ function QueueColumn({
                                                 }}
                                                 className="inline-flex items-center gap-1 rounded-lg bg-orange-500 px-2.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-orange-600 disabled:opacity-60"
                                             >
-                                                <Pause className="h-3.5 w-3.5" />
+                                                <RotateCwFadingClock className="h-3.5 w-3.5" />
                                                 Float
                                             </button>
                                         )}
@@ -659,7 +683,7 @@ function QueueColumn({
                                             }}
                                             className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-50"
                                         >
-                                            <ScanLine className="h-3.5 w-3.5 text-white" />
+                                            <ScanBarcode className="h-3.5 w-3.5 text-white" />
                                             Manual
                                         </button>
                                     ) : (
@@ -684,7 +708,7 @@ function QueueColumn({
                         <div className="flex shrink-0 items-center gap-2">
                             <div className="flex flex-col items-center gap-0.5">
                                 <span
-                                    className={`rounded-md px-3 py-1.5 text-sm font-black tracking-wide ${serving ? '' : isStandby ? 'bg-yellow-100 text-yellow-800' : isFloating ? 'bg-orange-100 text-orange-700' : activeStatus ? 'bg-blue-100 text-blue-700' : 'bg-[#e5e8ec] text-[#536170]'}`}
+                                    className={`rounded-md px-3 py-1.5 text-sm font-black tracking-wide ${serving ? '' : isArrived ? 'bg-purple-100 text-purple-700' : isStandby ? 'bg-yellow-100 text-yellow-800' : isFloating ? 'bg-orange-100 text-orange-700' : activeStatus ? 'bg-blue-100 text-blue-700' : 'bg-[#e5e8ec] text-[#536170]'}`}
                                     style={
                                         serving
                                             ? servingAccentColors(
@@ -705,7 +729,9 @@ function QueueColumn({
                                                       entry.serving_at,
                                                       now,
                                                   ).color
-                                                : isStandby
+                                                : isArrived
+                                                  ? '#7E22CE'
+                                                  : isStandby
                                                   ? '#A16207'
                                                   : isFloating
                                                     ? '#C2410C'
@@ -863,7 +889,7 @@ export default function QueueIndex({
         queue.waiting_out.some((entry) => Boolean(entry.manual_reason));
     const [statusConfirmation, setStatusConfirmation] = useState<{
         entry: QueueEntry;
-        status: 'calling' | 'floating' | 'forfeited' | 'standby';
+        status: 'calling' | 'arrived' | 'floating' | 'forfeited' | 'standby';
     } | null>(null);
     const [statusId, setStatusId] = useState<number | null>(null);
     const [standbyStatuses, setStandbyStatuses] = useState<StandbyStatus[]>([]);
@@ -1107,7 +1133,7 @@ export default function QueueIndex({
     };
     const updateQueueStatus = async (
         entry: QueueEntry,
-        status: 'calling' | 'floating' | 'forfeited' | 'standby',
+        status: 'calling' | 'arrived' | 'floating' | 'forfeited' | 'standby',
         standbyId?: number,
     ) => {
         setStatusId(entry.id);
@@ -1714,7 +1740,7 @@ export default function QueueIndex({
                                 }
                                 className="inline-flex items-center gap-2 rounded-lg bg-blue-500 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
                             >
-                                <ScanLine className="h-4 w-4" />
+                                <ScanBarcode className="h-4 w-4" />
                                 {manualId !== null
                                     ? 'Saving...'
                                     : 'Confirm Manual'}
@@ -1735,7 +1761,7 @@ export default function QueueIndex({
                             statusConfirmation.status,
                         );
                 }}
-                title={`${statusConfirmation?.status === 'calling' ? 'Call' : statusConfirmation?.status === 'floating' ? 'Float' : statusConfirmation?.status === 'standby' ? 'Standby' : 'Forfeit'} this truck?`}
+                title={`${statusConfirmation?.status === 'calling' ? 'Call' : statusConfirmation?.status === 'arrived' ? 'Arrive' : statusConfirmation?.status === 'floating' ? 'Float' : statusConfirmation?.status === 'standby' ? 'Standby' : 'Forfeit'} this truck?`}
                 description={
                     statusConfirmation
                         ? `Are you sure you want to mark plate ${statusConfirmation.entry.plate_no} as ${statusConfirmation.status}?`
@@ -1744,6 +1770,8 @@ export default function QueueIndex({
                 confirmText={
                     statusConfirmation?.status === 'calling'
                         ? 'Call Truck'
+                        : statusConfirmation?.status === 'arrived'
+                          ? 'Mark Arrived'
                         : statusConfirmation?.status === 'floating'
                           ? 'Float Truck'
                           : statusConfirmation?.status === 'standby'
@@ -1754,8 +1782,10 @@ export default function QueueIndex({
                 type={
                     statusConfirmation?.status === 'forfeited'
                         ? 'danger'
+                        : statusConfirmation?.status === 'arrived'
+                          ? 'purple'
                         : statusConfirmation?.status === 'floating'
-                          ? 'warning'
+                          ? 'floating'
                           : 'info'
                 }
             />
