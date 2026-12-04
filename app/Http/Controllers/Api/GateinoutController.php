@@ -673,9 +673,9 @@ class GateinoutController extends Controller
             : $queueEntries;
 
         if ($insertAtTopOfWaiting) {
-            // Client exceptions for a Not-in-Booking submission are manually
-            // prioritized. Keep the existing priority entries in FIFO order,
-            // then place ordinary waiting entries after the priority block.
+            // Client and hauler exceptions for a Not-in-Booking submission are
+            // manually prioritized. Keep existing priority entries in FIFO
+            // order, then place ordinary waiting entries after that block.
             // Active calling/floating entries stay protected.
             $priorityWaiting = $waiting->filter(static fn ($queuedEntry) => (bool) $queuedEntry->is_priority)->values();
             $regularWaiting = $waiting->reject(static fn ($queuedEntry) => (bool) $queuedEntry->is_priority)->values();
@@ -1075,7 +1075,7 @@ class GateinoutController extends Controller
                     'IN',
                     $booking,
                     (int) $preInventoryId,
-                    $notInBooking && $bookingDependent && $exceptionMode === 'client'
+                    $notInBooking && $bookingDependent
                 );
             
                 $clientName = $resolvedClientId
@@ -1257,7 +1257,7 @@ class GateinoutController extends Controller
                     'OUT',
                     $booking,
                     (int) $preInventoryId,
-                    $notInBooking && $bookingDependent && $exceptionMode === 'client'
+                    $notInBooking && $bookingDependent
                 );
             
                 $clientName = $clientId
