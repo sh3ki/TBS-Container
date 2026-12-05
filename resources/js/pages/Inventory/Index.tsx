@@ -117,6 +117,8 @@ interface InventoryRecord {
     date: string;
     time: string;
     days: number;
+    complete?: number | string;
+    docs_fee_total?: number | null;
     status: string;
     status_id?: string;
     class: string;
@@ -963,9 +965,9 @@ const Index: React.FC = () => {
     };
 
     // Table Days display uses calendar dates for live IN inventory. Time is ignored.
-    const formatDurationCompactFrom = (dateString?: string, timeString?: string, fallback?: number, gateStatus?: string) => {
+    const formatDurationCompactFrom = (dateString?: string, timeString?: string, fallback?: number, gateStatus?: string, isActive?: boolean) => {
         try {
-            if (dateString && String(gateStatus || '').toUpperCase() === 'IN') {
+            if (dateString && String(gateStatus || '').toUpperCase() === 'IN' && isActive) {
                 const dateOnly = String(dateString).slice(0, 10);
                 const manilaParts = new Intl.DateTimeFormat('en-CA', {
                     timeZone: 'Asia/Manila',
@@ -2241,8 +2243,13 @@ const Index: React.FC = () => {
                                             <div className="font-medium" data-copy-field-indices="6">{highlightText(formatDate(row.date))}</div>
                                             <div className="text-sm font-medium text-gray-600 mt-1" data-copy-field-indices="7">{highlightText(formatTime(row.time))}</div>
                                             <div className="mt-1" data-copy-field-indices="8">
-                                                <span className="font-bold text-gray-900 text-sm">DAYS: {highlightText(formatDurationCompactFrom(row.date, row.time, row.days, row.gate))}</span>
+                                                <span className="font-bold text-gray-900 text-sm">DAYS: {highlightText(formatDurationCompactFrom(row.date, row.time, row.days, row.gate, Number(row.complete) === 0))}</span>
                                             </div>
+                                            {(row.docs_fee_total !== null && row.docs_fee_total !== undefined) && (
+                                                <div className="mt-1 font-bold text-gray-900 text-sm">
+                                                    FEE: <span className="text-blue-600">{highlightText(`\u20B1${Number(row.docs_fee_total).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)}</span>
+                                                </div>
+                                            )}
                                         </div>
                                     )
                                 },
