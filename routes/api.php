@@ -371,6 +371,7 @@ Route::middleware(['auth:sanctum', 'throttle:300,1'])->group(function () {
         Route::get('/status-options', [GateinoutController::class, 'getStatusOptions']);
         Route::get('/sizetype-options', [GateinoutController::class, 'getSizeTypeOptions']);
         Route::get('/load-options', [GateinoutController::class, 'getLoadOptions']);
+        Route::get('/docs-fee-preview', [GateinoutController::class, 'getDocsFeePreview']);
         
         // Available containers for Gate OUT (IN yard, not on hold)
         Route::get('/available-containers', [GateinoutController::class, 'getAvailableContainers']);
