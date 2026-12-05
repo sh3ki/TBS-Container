@@ -4,7 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import type { CSSProperties } from 'react';
-import { Bell, BellRing, Box, CheckCircle2, ChevronDown, ChevronUp, CircleHelp, CircleX, List, Megaphone, Pause, Radio, RotateCwFadingClock, ScanQrCode, Truck, Volume2, VolumeX, X } from 'lucide-react';
+import { Bell, BellRing, CheckCircle2, ChevronDown, ChevronUp, CircleHelp, CircleX, List, Megaphone, Pause, Radio, RotateCwFadingClock, ScanQrCode, Truck, Volume2, VolumeX, X } from 'lucide-react';
 import { activeQueueCardColors, activeQueueLabel, activeQueueRuntime, activeQueueRuntimeColor, servingAccentColors, servingCardColors, servingPlateTextColor, servingRuntime } from '@/lib/queueServing';
 
 interface QueueEntry {
@@ -463,13 +463,17 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                                 <QueuePanel title="WAITING" direction="IN" entries={showAll ? queue.waiting_in : filterWaitingEntries(queue.waiting_in, normalizedVisiblePlate)} kind="waiting" now={now} greenServing={greenServing} disableScroll={disableWaitingPanelScroll} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} hideCount={Boolean(normalizedVisiblePlate)} />
                                 <QueuePanel title="WAITING" direction="OUT" entries={showAll ? queue.waiting_out : filterWaitingEntries(queue.waiting_out, normalizedVisiblePlate)} kind="waiting" now={now} greenServing={greenServing} disableScroll={disableWaitingPanelScroll} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} hideCount={Boolean(normalizedVisiblePlate)} />
                             </div>
-                            <aside className="queue-driver-notice flex shrink-0 items-start gap-3 rounded-xl border border-[#d8dde3] px-4 py-3 shadow-sm sm:items-center sm:px-5" style={{ backgroundColor: '#FFFFFF', color: '#31393C' }}>
-                                <CircleHelp className="mt-0.5 h-6 w-6 shrink-0 text-[#3E9AF4] sm:mt-0" />
-                                <div>
-                                    <p className="text-sm font-semibold sm:text-lg" style={{ color: '#31393C' }}>Attention to all drivers</p>
-                                    <p className="mt-1 text-xs sm:text-base" style={{ color: '#68737b' }}>Please wait until your plate number is next in line.</p>
+                            <aside className="queue-driver-notice flex shrink-0 items-start gap-3 rounded-xl border border-[#d8dde3] px-4 py-3 shadow-sm sm:px-5" style={{ backgroundColor: '#FFFFFF', color: '#31393C' }}>
+                                <CircleHelp className="mt-0.5 h-6 w-6 shrink-0 text-[#3E9AF4]" />
+                                <div className="min-w-0">
+                                    <p className="text-sm font-semibold sm:text-lg" style={{ color: '#31393C' }}>Rules for all trucks</p>
+                                    <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-xs leading-relaxed sm:text-sm" style={{ color: '#68737b' }}>
+                                        <li>You will be notified once your truck is being called.</li>
+                                        <li>Once called, a <strong>30-minute grace period</strong> applies. Afterward, the truck will be placed on <strong>FLOAT</strong> to accommodate the next truck in queue.</li>
+                                        <li>Upon arrival at the yard, present your <strong>QR Arrival Code</strong> to TBS Personnel.</li>
+                                        <li>For trucks placed on <strong>FLOAT</strong> status for two (2) hours, the booking will be forfeited.</li>
+                                    </ol>
                                 </div>
-                                <Box className="ml-auto hidden h-7 w-7 shrink-0 text-[#3E9AF4] sm:block" />
                             </aside>
                         </div>
                         <div className="queue-serving-area">
