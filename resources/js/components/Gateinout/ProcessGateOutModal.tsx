@@ -20,10 +20,12 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { saveFieldHistory } from '@/components/CachedFieldHistory';
 import { ModernButton } from '@/components/modern';
-import { Printer, Search } from 'lucide-react';
+import { Printer, Search, FileText } from 'lucide-react';
 import axios from 'axios';
 import { colors } from '@/lib/colors';
 import ContainerImagesStrip from '@/components/Gateinout/ContainerImagesStrip';
+import DocsFeeModal from '@/components/Gateinout/DocsFeeModal';
+import { DocsFeePreview } from '@/components/Gateinout/DocsFeeSummary';
 import { ModernConfirmDialog } from '@/components/modern';
 
 const getApiErrorMessage = (error: unknown, fallback: string): string => {
@@ -77,6 +79,7 @@ interface ProcessGateOutModalProps {
         container_no: string;
         client_id: number;
         client_name: string;
+        client_code?: string;
         plate_no?: string;
         phone_number?: string | null;
         hauler?: string;
@@ -167,6 +170,8 @@ export default function ProcessGateOutModal({
     const [bookingHighlightIndex, setBookingHighlightIndex] = useState(-1);
     const [defaultStatusId, setDefaultStatusId] = useState<string>('');
     const [defaultLoadId, setDefaultLoadId] = useState<string>('');
+    const [docsFeePreview, setDocsFeePreview] = useState<DocsFeePreview | null>(null);
+    const [showDocsFeeModal, setShowDocsFeeModal] = useState(false);
 
     // Set default status to AVL when statusOptions are loaded
     useEffect(() => {
@@ -195,6 +200,24 @@ export default function ProcessGateOutModal({
     const page = usePage();
     const auth = (page.props as Record<string, any>).auth as { user?: { full_name?: string } };
     const currentUserFullName = auth?.user?.full_name || '';
+
+    useEffect(() => {
+        if (!open || !isContainerSelected || !formData.client_id || !formData.container_no) {
+            setDocsFeePreview(null);
+            return;
+        }
+
+        void axios.get('/api/gateinout/docs-fee-preview', {
+            params: {
+                client_id: formData.client_id,
+                size_type: formData.size_type || undefined,
+                gate_status: 'OUT',
+                container_no: formData.container_no,
+            },
+        }).then((response) => {
+            setDocsFeePreview(response.data?.success && response.data?.data?.is_exception ? response.data.data : null);
+        }).catch(() => setDocsFeePreview(null));
+    }, [open, isContainerSelected, formData.client_id, formData.size_type, formData.container_no]);
 
     // Fetch available containers on mount and when search term changes
     useEffect(() => {
@@ -990,7 +1013,7 @@ export default function ProcessGateOutModal({
                                 <Input value={checkerName} disabled className="bg-gray-50" />
                             </div>
 
-                            <div>
+                            <div className="relative top-2">
                                 <div className="flex items-center justify-between gap-2"><Label>Hauler <span className="text-red-500">*</span></Label><span className="text-xs text-gray-500">EX: NJM, GOLINK, AIT, MMLRR</span></div>
                                 <Input
                                     data-history-key="gateinout.hauler"
@@ -999,7 +1022,7 @@ export default function ProcessGateOutModal({
                                 />
                             </div>
                             
-                            <div>
+                            <div className="relative top-2">
                                 <Label>Status <span className="text-red-500">*</span></Label>
                                 <Select value={formData.status} onValueChange={(value) => handleInputChange('status', value)} disabled={!isContainerSelected}>
                                     <SelectTrigger>
@@ -1261,6 +1284,12 @@ export default function ProcessGateOutModal({
                         <ModernButton type="button" variant="toggle" onClick={onClose}>
                             Cancel
                         </ModernButton>
+                        {docsFeePreview?.is_exception && (
+                            <ModernButton type="button" variant="primary" onClick={() => setShowDocsFeeModal(true)}>
+                                <FileText className="h-4 w-4" />
+                                Fee
+                            </ModernButton>
+                        )}
                         <ModernButton
                             type="button"
                             variant="add"
@@ -1275,6 +1304,15 @@ export default function ProcessGateOutModal({
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+                <DocsFeeModal
+                    open={showDocsFeeModal}
+                    onClose={() => setShowDocsFeeModal(false)}
+                    gateStatus="OUT"
+                    preview={docsFeePreview}
+                    clientCode={record?.client_code}
+                    containerNo={formData.container_no || record?.container_no}
+                />
 
             <ModernConfirmDialog
                 open={showQueueConfirmation}
