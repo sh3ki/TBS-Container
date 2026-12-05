@@ -92,6 +92,10 @@ mkdir -p "$APP_DIR/public/container_pics"
 chown -R www-data:www-data "$APP_DIR/public/container_pics"
 chmod -R 775 "$APP_DIR/public/container_pics"
 
+mkdir -p "$APP_DIR/public/videos"
+chown -R www-data:www-data "$APP_DIR/public/videos"
+chmod -R 775 "$APP_DIR/public/videos"
+
 # Restart services
 echo "🔄 Restarting services..."
 systemctl reload nginx
