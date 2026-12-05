@@ -312,7 +312,7 @@ function QueueColumn({
                 const canDragEntry =
                     canEdit &&
                     !isStandby &&
-                    (!plannerMode || (!serving && entry.status === 'calling'));
+                    !plannerMode;
                 const canDropEntry =
                     canDragEntry &&
                     (!plannerMode ||
