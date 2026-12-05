@@ -152,6 +152,7 @@ class GateinoutController extends Controller
             'direction' => ['required', 'in:IN,OUT'],
             'planner' => ['sometimes', 'boolean'],
         ]);
+        abort_unless(!($validated['planner'] ?? false), 422, 'Queue Planner entries cannot be reordered.');
         $userId = $request->user()?->user_id ?? auth()->id();
 
         DB::transaction(function () use ($validated, $userId): void {
@@ -1041,7 +1042,7 @@ class GateinoutController extends Controller
                 // Booking System verification is deliberately performed last,
                 // after every local Pre-In validation has passed.
                 $booking = $this->bookingScrapingEnabled() && !$notInBooking && ($bookingDependent || ($client && !$this->preInClientIsExcepted((int) $client->c_id)))
-                    ? app(BookingSystemService::class)->findVerifiedBooking($containerNo)
+                    ? app(BookingSystemService::class)->findVerifiedBooking($containerNo, $bookingDependent)
                     : null;
                 $matched = $booking && $bookingDependent ? $this->bookingReferenceValues($booking, $request->filled('booking_match_client_id') ? (int) $request->input('booking_match_client_id') : null) : null;
                 if (isset($matched['error'])) {
@@ -1224,7 +1225,7 @@ class GateinoutController extends Controller
                         ->pluck('ref_no')
                         ->map(static fn ($refNo) => (string) $refNo)
                         ->all();
-                    $booking = app(BookingSystemService::class)->findEarliestVerifiedBookingByPlate($plateNo, $usedRefNos);
+                    $booking = app(BookingSystemService::class)->findEarliestVerifiedBookingByPlate($plateNo, $usedRefNos, $bookingDependent);
                 }
 
                 $matched = $booking && $bookingDependent ? $this->bookingReferenceValues($booking, $request->filled('booking_match_client_id') ? (int) $request->input('booking_match_client_id') : null) : null;
