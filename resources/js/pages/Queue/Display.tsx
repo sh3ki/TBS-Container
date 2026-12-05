@@ -78,7 +78,7 @@ function useClock() {
     return now;
 }
 
-function QueuePanel({ title, direction, entries, kind, servingCapacity = 0, now, greenServing, onEntryClick, onNotificationClick, visiblePlateNo, notificationCount = 0, hideCount = false }: { title: string; direction?: 'IN' | 'OUT'; entries: QueueEntry[]; kind: 'waiting' | 'serving'; servingCapacity?: number; now: Date; greenServing: boolean; onEntryClick?: (entry: QueueEntry) => void; onNotificationClick?: () => void; visiblePlateNo?: string; notificationCount?: number; hideCount?: boolean }) {
+function QueuePanel({ title, direction, entries, kind, servingCapacity = 0, now, greenServing, onEntryClick, onNotificationClick, visiblePlateNo, notificationCount = 0, hideCount = false, disableScroll = false, compactServingHeight = false }: { title: string; direction?: 'IN' | 'OUT'; entries: QueueEntry[]; kind: 'waiting' | 'serving'; servingCapacity?: number; now: Date; greenServing: boolean; onEntryClick?: (entry: QueueEntry) => void; onNotificationClick?: () => void; visiblePlateNo?: string; notificationCount?: number; hideCount?: boolean; disableScroll?: boolean; compactServingHeight?: boolean }) {
     const serving = kind === 'serving';
     const servingInEntries = entries.filter((entry) => entry.direction === 'IN');
     const servingOutEntries = entries.filter((entry) => entry.direction === 'OUT');
@@ -86,7 +86,7 @@ function QueuePanel({ title, direction, entries, kind, servingCapacity = 0, now,
     const servingCardWidth = `${longestPlateLength * 1.25 + 9}rem`;
 
     return (
-        <section className="queue-panel flex min-w-0 flex-col overflow-hidden rounded-xl border border-[#d8dde3] shadow-sm" style={{ backgroundColor: '#FFFFFF', color: '#31393C' }}>
+        <section className={`queue-panel ${serving ? 'queue-serving-panel' : ''} flex min-w-0 flex-col overflow-hidden rounded-xl border border-[#d8dde3] shadow-sm ${serving && compactServingHeight ? 'queue-panel-serving-compact' : ''}`} style={{ backgroundColor: '#FFFFFF', color: '#31393C' }}>
             <header className="flex items-center justify-between gap-2 px-4 py-3 sm:px-5" style={{ backgroundColor: serving ? '#31393C' : '#3E9AF4', color: '#FFFFFF' }}>
                 <div className="flex min-w-0 items-center gap-3">
                     {serving ? <Radio className="h-7 w-7 shrink-0 sm:h-8 sm:w-8" strokeWidth={2.4} /> : <List className="h-7 w-7 shrink-0 sm:h-8 sm:w-8" strokeWidth={2.4} />}
@@ -96,7 +96,7 @@ function QueuePanel({ title, direction, entries, kind, servingCapacity = 0, now,
                 </div>
                 {!hideCount && <div className="tabular-nums" style={{ color: '#FFFFFF', fontWeight: 900, fontSize: 'clamp(1.8rem, 3vw, 2.75rem)', lineHeight: 1 }}>{serving ? `${String(entries.length).padStart(2, '0')}/${String(servingCapacity).padStart(2, '0')}` : String(entries.length).padStart(2, '0')}</div>}
             </header>
-            <div className={`min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 ${serving ? 'queue-serving-content grid content-start gap-3 sm:gap-4' : 'space-y-3 sm:space-y-4'}`} style={{ backgroundColor: '#FFFFFF', ...(serving ? { '--serving-card-width': servingCardWidth } as CSSProperties : {}) }}>
+            <div className={`min-h-0 flex-1 ${disableScroll ? 'overflow-hidden' : 'overflow-y-auto'} p-3 sm:p-4 ${serving ? 'queue-serving-content grid content-start gap-3 sm:gap-4' : 'space-y-3 sm:space-y-4'}`} style={{ backgroundColor: '#FFFFFF', ...(serving ? { '--serving-card-width': servingCardWidth } as CSSProperties : {}) }}>
                 {entries.length === 0 ? (
                     <div className={`flex h-full min-h-[180px] flex-col items-center justify-center px-4 text-center ${serving ? 'col-span-2' : ''}`}>
                         {serving ? <Truck className="mb-4 h-10 w-10 text-emerald-600" /> : <List className="mb-4 h-10 w-10 text-[#3E9AF4]" />}
@@ -139,7 +139,7 @@ function QueuePanel({ title, direction, entries, kind, servingCapacity = 0, now,
     );
 }
 
-export default function QueueDisplay({ greenServing = true, visiblePlateNo, showAll = false, showNotifications = true, showRulesModal = false, allowRulesDismiss = false, interactive = false, onSessionExpired }: { greenServing?: boolean; visiblePlateNo?: string; showAll?: boolean; showNotifications?: boolean; showRulesModal?: boolean; allowRulesDismiss?: boolean; interactive?: boolean; onSessionExpired?: () => void } = {}) {
+export default function QueueDisplay({ greenServing = true, visiblePlateNo, showAll = false, showNotifications = true, showRulesModal = false, allowRulesDismiss = false, interactive = false, disableWaitingPanelScroll = false, compactServingHeight = false, onSessionExpired }: { greenServing?: boolean; visiblePlateNo?: string; showAll?: boolean; showNotifications?: boolean; showRulesModal?: boolean; allowRulesDismiss?: boolean; interactive?: boolean; disableWaitingPanelScroll?: boolean; compactServingHeight?: boolean; onSessionExpired?: () => void } = {}) {
     const now = useClock();
     const [queue, setQueue] = useState<QueueData>(emptyQueue);
     const [servingCapacity, setServingCapacity] = useState(0);
@@ -406,19 +406,27 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
 
                 <div className="queue-page-content flex min-h-0 w-full flex-1 flex-col gap-4 overflow-y-auto p-3 sm:gap-5 sm:p-6 lg:p-8" style={{ color: '#202a35', boxSizing: 'border-box' }}>
                     <div className="queue-grid grid min-h-0 gap-3 md:gap-4">
-                        <QueuePanel title="WAITING" direction="IN" entries={showAll ? queue.waiting_in : filterWaitingEntries(queue.waiting_in, normalizedVisiblePlate)} kind="waiting" now={now} greenServing={greenServing} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} hideCount={Boolean(normalizedVisiblePlate)} />
-                        <QueuePanel title="WAITING" direction="OUT" entries={showAll ? queue.waiting_out : filterWaitingEntries(queue.waiting_out, normalizedVisiblePlate)} kind="waiting" now={now} greenServing={greenServing} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} hideCount={Boolean(normalizedVisiblePlate)} />
-                        <QueuePanel title="SERVING" entries={queue.serving} kind="serving" servingCapacity={servingCapacity} now={now} greenServing={greenServing} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} hideCount={Boolean(normalizedVisiblePlate)} />
-                    </div>
-
-                    <aside className="queue-driver-notice flex shrink-0 items-start gap-3 rounded-xl border border-[#d8dde3] px-4 py-3 shadow-sm sm:items-center sm:px-5" style={{ backgroundColor: '#FFFFFF', color: '#31393C' }}>
-                        <CircleHelp className="mt-0.5 h-6 w-6 shrink-0 text-[#3E9AF4] sm:mt-0" />
-                        <div>
-                            <p className="text-sm font-semibold sm:text-lg" style={{ color: '#31393C' }}>Attention to all drivers</p>
-                            <p className="mt-1 text-xs sm:text-base" style={{ color: '#68737b' }}>Please wait until your plate number is next in line.</p>
+                        <div className="queue-waiting-area">
+                            <div className="queue-waiting-panels grid min-h-0 gap-3 md:gap-4">
+                                <QueuePanel title="WAITING" direction="IN" entries={showAll ? queue.waiting_in : filterWaitingEntries(queue.waiting_in, normalizedVisiblePlate)} kind="waiting" now={now} greenServing={greenServing} disableScroll={disableWaitingPanelScroll} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} hideCount={Boolean(normalizedVisiblePlate)} />
+                                <QueuePanel title="WAITING" direction="OUT" entries={showAll ? queue.waiting_out : filterWaitingEntries(queue.waiting_out, normalizedVisiblePlate)} kind="waiting" now={now} greenServing={greenServing} disableScroll={disableWaitingPanelScroll} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} hideCount={Boolean(normalizedVisiblePlate)} />
+                            </div>
+                            <aside className="queue-driver-notice flex shrink-0 items-start gap-3 rounded-xl border border-[#d8dde3] px-4 py-3 shadow-sm sm:items-center sm:px-5" style={{ backgroundColor: '#FFFFFF', color: '#31393C' }}>
+                                <CircleHelp className="mt-0.5 h-6 w-6 shrink-0 text-[#3E9AF4] sm:mt-0" />
+                                <div>
+                                    <p className="text-sm font-semibold sm:text-lg" style={{ color: '#31393C' }}>Attention to all drivers</p>
+                                    <p className="mt-1 text-xs sm:text-base" style={{ color: '#68737b' }}>Please wait until your plate number is next in line.</p>
+                                </div>
+                                <Box className="ml-auto hidden h-7 w-7 shrink-0 text-[#3E9AF4] sm:block" />
+                            </aside>
                         </div>
-                        <Box className="ml-auto hidden h-7 w-7 shrink-0 text-[#3E9AF4] sm:block" />
-                    </aside>
+                        <div className="queue-serving-area">
+                            <QueuePanel title="SERVING" entries={queue.serving} kind="serving" servingCapacity={servingCapacity} now={now} greenServing={greenServing} compactServingHeight={compactServingHeight} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} hideCount={Boolean(normalizedVisiblePlate)} />
+                            <div className="queue-video-container flex aspect-video min-h-0 items-center justify-center overflow-hidden rounded-xl border border-[#d8dde3] bg-[#31393C] text-sm font-semibold text-white/70 shadow-sm" aria-label="Video container">
+                                Video will be added here
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </main>
             {showNotifications && normalizedVisiblePlate && arrivalQr && (
