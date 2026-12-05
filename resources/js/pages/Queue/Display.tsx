@@ -199,6 +199,27 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
         document.addEventListener('pointerdown', enableAdAudioOnFirstInteraction, true);
         return () => document.removeEventListener('pointerdown', enableAdAudioOnFirstInteraction, true);
     }, []);
+
+    useEffect(() => {
+        const video = adVideoRef.current;
+        if (!video) return;
+
+        const startMutedPlayback = () => {
+            video.muted = true;
+            void video.play().catch(() => undefined);
+        };
+
+        video.addEventListener('loadeddata', startMutedPlayback);
+        video.addEventListener('canplay', startMutedPlayback);
+        startMutedPlayback();
+
+        const retryTimer = window.setTimeout(startMutedPlayback, 500);
+        return () => {
+            video.removeEventListener('loadeddata', startMutedPlayback);
+            video.removeEventListener('canplay', startMutedPlayback);
+            window.clearTimeout(retryTimer);
+        };
+    }, []);
     const mobileDatePart = (type: string) => mobileDateParts.find((part) => part.type === type)?.value ?? '';
     const mobileDate = `${mobileDatePart('weekday').toUpperCase()}, ${mobileDatePart('month')}-${mobileDatePart('day')}-${mobileDatePart('year')}`;
     const normalizedVisiblePlate = normalizePlate(visiblePlateNo);
@@ -457,13 +478,14 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                                 <video
                                     ref={adVideoRef}
                                     className="h-full w-full object-cover"
-                                    src="/videos/tbs%20ads.mp4"
                                     autoPlay
                                     loop
                                     muted
                                     playsInline
                                     preload="auto"
-                                />
+                                >
+                                    <source src="/videos/tbs-ads.mp4" type="video/mp4" />
+                                </video>
                                 <button
                                     type="button"
                                     onClick={toggleAdAudio}
