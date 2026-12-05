@@ -67,9 +67,11 @@ class InventoryController extends Controller
                     END as is_repo,
                     {$safeOutDate} as date_out_full,
                     CASE WHEN {$safeOutDate} IS NOT NULL THEN DATE({$safeOutDate}) ELSE NULL END as date_out,
-                    CASE WHEN {$safeOutDate} IS NOT NULL THEN TIME({$safeOutDate}) ELSE NULL END as time_out
+                    CASE WHEN {$safeOutDate} IS NOT NULL THEN TIME({$safeOutDate}) ELSE NULL END as time_out,
+                    in_inv.date_added as original_in_date
                 FROM {$prefix}inventory i
                 LEFT JOIN {$prefix}inventory o ON o.i_id = i.out_id
+                LEFT JOIN {$prefix}inventory in_inv ON in_inv.out_id = i.i_id AND in_inv.gate_status = 'IN'
                 LEFT JOIN {$prefix}clients c ON c.c_id = i.client_id
                 LEFT JOIN {$prefix}container_size_type st ON st.s_id = i.size_type
                 WHERE 1=1
@@ -227,9 +229,11 @@ class InventoryController extends Controller
                     END as is_repo,
                     {$safeOutDate} as date_out_full,
                     CASE WHEN {$safeOutDate} IS NOT NULL THEN DATE({$safeOutDate}) ELSE NULL END as date_out,
-                    CASE WHEN {$safeOutDate} IS NOT NULL THEN TIME({$safeOutDate}) ELSE NULL END as time_out
+                    CASE WHEN {$safeOutDate} IS NOT NULL THEN TIME({$safeOutDate}) ELSE NULL END as time_out,
+                    in_inv.date_added as original_in_date
                 FROM {$prefix}inventory i
                 LEFT JOIN {$prefix}inventory o ON o.i_id = i.out_id
+                LEFT JOIN {$prefix}inventory in_inv ON in_inv.out_id = i.i_id AND in_inv.gate_status = 'IN'
                 LEFT JOIN {$prefix}clients c ON c.c_id = i.client_id
                 LEFT JOIN {$prefix}container_size_type st ON st.s_id = i.size_type
                 WHERE 1=1
@@ -342,6 +346,16 @@ class InventoryController extends Controller
             $data = [];
             $summaryByClient = [];
             $sizeTypeList = [];
+            $appSettings = DB::table('app_settings')->where('setting_id', 1)->first();
+            $docsFeeClientIds = collect(json_decode((string) ($appSettings?->docs_fee_client_ids ?? '[]'), true) ?: [])
+                ->map(fn ($id): int => (int) $id)->filter()->values();
+            $docsFeeClientRates = collect(json_decode((string) ($appSettings?->docs_fee_client_rates ?? '[]'), true) ?: [])
+                ->keyBy(fn (array $rate): string => (string) ($rate['client_id'] ?? ''));
+            $docsFeeClientIds = $docsFeeClientIds
+                ->merge($docsFeeClientRates->keys()->map(fn ($id): int => (int) $id))
+                ->filter()
+                ->unique()
+                ->values();
             
             foreach ($results as $item) {
                 $daysInYard = 0;
@@ -352,6 +366,36 @@ class InventoryController extends Controller
                 } elseif ($item->gate_status === 'IN' && !empty($item->date_in)) {
                     $dateIn = Carbon::parse($item->date_in);
                     $daysInYard = $dateIn->diffInDays(Carbon::now()) + 1;
+                }
+
+                $docsFeeTotal = null;
+                $feeDirection = $item->gate_status === 'IN' && (int) $item->complete === 1
+                    ? 'incoming'
+                    : 'outgoing';
+                $feeDateIn = $item->gate_status === 'OUT' ? $item->original_in_date : $item->date_in;
+                if ($docsFeeClientIds->contains((int) $item->client_id) && !empty($feeDateIn)) {
+                    $sizeKey = in_array((int) $item->size, [20, 22], true) ? '20' : '40';
+                    $fees = data_get(
+                        $docsFeeClientRates->get((string) $item->client_id, []),
+                        "{$feeDirection}.{$sizeKey}",
+                        []
+                    );
+                    $storageDays = $feeDirection === 'incoming'
+                        ? 1
+                        : max(
+                            1,
+                            Carbon::parse($feeDateIn, 'Asia/Manila')
+                                ->startOfDay()
+                                ->diffInDays(
+                                    $item->gate === 'OUT'
+                                        ? Carbon::parse($item->date, 'Asia/Manila')->startOfDay()
+                                        : Carbon::today('Asia/Manila'),
+                                    false
+                                ) + 1
+                        );
+                    $docsFeeTotal = (float) ($fees['handling_fee'] ?? 0)
+                        + (float) ($fees['docs_fee'] ?? 0)
+                        + ((float) ($fees['storage_fee'] ?? 0) * $storageDays);
                 }
 
                 $data[] = [
@@ -385,6 +429,7 @@ class InventoryController extends Controller
                     'is_hold' => (bool) $item->is_hold,
                     'is_repo' => (bool) $item->is_repo,
                     'days_in_yard' => $daysInYard,
+                    'docs_fee_total' => $docsFeeTotal,
                     'remarks' => $item->remarks,
                     'app_notes' => $item->app_notes ?? '',
                 ];
@@ -1692,9 +1737,11 @@ class InventoryController extends Controller
             $query = "SELECT 
                         CONCAT(i.i_id, CASE WHEN i.gate_status='IN' THEN 'I' ELSE 'O' END) as eir_no,
                         i.container_no,
+                        i.client_id,
                         c.client_name as client,
                         c.client_code as client_code,
                         CONCAT(st.size, st.type) as size,
+                        st.size as size_value,
                         i.gate_status as gate,
                         i.complete,
                         CASE 
@@ -1708,11 +1755,11 @@ class InventoryController extends Controller
                         CASE
                             WHEN {$safeInDate} IS NULL THEN 0
                             WHEN i.gate_status = 'IN' AND i.complete = 0 THEN
-                                GREATEST(1, CEIL(GREATEST(0, TIMESTAMPDIFF(SECOND, {$safeInDate}, NOW())) / 86400))
+                                GREATEST(1, DATEDIFF(CURDATE(), DATE({$safeInDate})) + 1)
                             WHEN i.gate_status = 'IN' AND i.complete = 1 AND {$safeOutDate} IS NOT NULL THEN
-                                GREATEST(1, CEIL(GREATEST(0, TIMESTAMPDIFF(SECOND, {$safeInDate}, {$safeOutDate})) / 86400))
+                                GREATEST(1, DATEDIFF(DATE({$safeOutDate}), DATE({$safeInDate})) + 1)
                             WHEN i.gate_status = 'OUT' AND {$safeLinkedInDate} IS NOT NULL THEN
-                                GREATEST(1, CEIL(GREATEST(0, TIMESTAMPDIFF(SECOND, {$safeLinkedInDate}, {$safeInDate})) / 86400))
+                                GREATEST(1, DATEDIFF(DATE({$safeInDate}), DATE({$safeLinkedInDate})) + 1)
                             ELSE 0
                         END as days,
                         CASE
@@ -1742,6 +1789,7 @@ class InventoryController extends Controller
                             WHEN EXISTS (SELECT 1 FROM {$prefix}repo_containers r WHERE r.container_no = i.container_no)
                             THEN 1 ELSE 0
                         END as is_repo
+                        ,in_ref.date_added as original_in_date
                     FROM {$prefix}inventory i
                     LEFT JOIN {$prefix}inventory o ON o.i_id = i.out_id
                     LEFT JOIN {$prefix}inventory in_ref ON in_ref.out_id = i.i_id AND in_ref.gate_status = 'IN'
@@ -1968,6 +2016,41 @@ class InventoryController extends Controller
             }
 
             $results = DB::select($query, $params);
+
+            $appSettings = DB::table('app_settings')->where('setting_id', 1)->first();
+            $docsFeeClientIds = collect(json_decode((string) ($appSettings?->docs_fee_client_ids ?? '[]'), true) ?: [])
+                ->map(fn ($id): int => (int) $id)->filter()->values();
+            $docsFeeClientRates = collect(json_decode((string) ($appSettings?->docs_fee_client_rates ?? '[]'), true) ?: [])
+                ->keyBy(fn (array $rate): string => (string) ($rate['client_id'] ?? ''));
+            $docsFeeClientIds = $docsFeeClientIds
+                ->merge($docsFeeClientRates->keys()->map(fn ($id): int => (int) $id))
+                ->filter()->unique()->values();
+
+            foreach ($results as $item) {
+                $item->docs_fee_total = null;
+                $feeDirection = $item->gate === 'IN' && (int) $item->complete === 1 ? 'incoming' : 'outgoing';
+                $feeDateIn = $item->gate === 'OUT' ? $item->original_in_date : $item->date;
+                if (!$docsFeeClientIds->contains((int) $item->client_id) || empty($feeDateIn)) {
+                    continue;
+                }
+
+                $sizeKey = in_array((int) $item->size_value, [20, 22], true) ? '20' : '40';
+                $fees = data_get($docsFeeClientRates->get((string) $item->client_id, []), "{$feeDirection}.{$sizeKey}", []);
+                $storageDays = $feeDirection === 'incoming'
+                    ? 1
+                    : max(
+                        1,
+                        Carbon::parse($feeDateIn, 'Asia/Manila')->startOfDay()->diffInDays(
+                            $item->gate === 'OUT'
+                                ? Carbon::parse($item->date, 'Asia/Manila')->startOfDay()
+                                : Carbon::today('Asia/Manila'),
+                            false
+                        ) + 1
+                    );
+                $item->docs_fee_total = (float) ($fees['handling_fee'] ?? 0)
+                    + (float) ($fees['docs_fee'] ?? 0)
+                    + ((float) ($fees['storage_fee'] ?? 0) * $storageDays);
+            }
             
             // Keep the legacy response shape for callers that do not request a
             // summary. Summary callers already received the complete SQL aggregate.
