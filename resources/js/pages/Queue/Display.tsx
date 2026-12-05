@@ -484,7 +484,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                                     playsInline
                                     preload="auto"
                                 >
-                                    <source src="/videos/tbs-ads.mp4" type="video/mp4" />
+                                    <source src="/videos/tbs-ads.mp4" type="video/mp4"  />
                                 </video>
                                 <button
                                     type="button"
