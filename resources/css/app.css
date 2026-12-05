@@ -20,9 +20,36 @@
         max-height: 540px;
     }
 
+    /* Internal full-queue view shows roughly three and a half serving cards. */
+    .queue-panel-serving-compact {
+        min-height: 0;
+        max-height: 440px;
+    }
+
     .queue-driver-notice {
         flex: 0 0 auto;
         width: 100%;
+    }
+
+    .queue-waiting-area,
+    .queue-serving-area {
+        min-width: 0;
+    }
+
+    .queue-waiting-area {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+    }
+
+    .queue-waiting-panels {
+        grid-template-columns: 1fr;
+    }
+
+    .queue-serving-area {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
     }
 
     .queue-notification-shake {
@@ -70,6 +97,24 @@
             grid-template-columns: 2fr 2fr 3fr;
         }
 
+        .queue-waiting-area {
+            grid-column: 1 / span 2;
+        }
+
+        .queue-serving-area {
+            grid-column: 3;
+        }
+
+        .queue-waiting-panels {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .queue-video-container {
+            grid-column: 3;
+            grid-row: 3;
+            width: 100%;
+        }
+
         .queue-serving-content {
             grid-template-columns: repeat(2, minmax(0, 1fr));
         }
@@ -81,6 +126,11 @@
         .queue-panel {
             min-height: 650px;
             max-height: 650px;
+        }
+
+        .queue-panel-serving-compact {
+            min-height: 0;
+            max-height: 440px;
         }
     }
 }
