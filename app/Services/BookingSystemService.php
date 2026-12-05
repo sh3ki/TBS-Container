@@ -56,7 +56,12 @@ class BookingSystemService
         if ($booking === null && $searchEvent !== null) {
             $today = Carbon::today(self::BOOKING_TIMEZONE);
             $dateSearches = [[$today, '']];
-            if ($this->isLateNightBookingWindow()) $dateSearches[] = [$today->copy()->addDay(), '0000H'];
+            $currentHour = Carbon::now(self::BOOKING_TIMEZONE)->hour;
+            if ($currentHour === 23) {
+                $dateSearches[] = [$today->copy()->addDay(), '0000H'];
+            } elseif ($currentHour === 0) {
+                $dateSearches[] = [$today->copy()->subDay(), '2300H'];
+            }
 
             foreach ($dateSearches as [$date, $slot]) {
                 $dateText = $date->format('m/d/Y');
@@ -156,14 +161,21 @@ class BookingSystemService
         $response = $this->brokerCall($client, $jar, $url, $initEvent, []);
         $body = $response->body();
 
-        // The initial response can still be limited to today's records. In
-        // the late-night window, explicitly search through tomorrow so a
-        // verified 0000H booking can be found for Pre-Out as well.
-        if ($this->isLateNightBookingWindow()) {
+        // The initial response can still be limited to today's records. Around
+        // midnight, explicitly search the adjacent date/slot so a verified
+        // 0000H or 2300H booking can be found for Pre-Out as well.
+        $currentHour = Carbon::now(self::BOOKING_TIMEZONE)->hour;
+        if ($currentHour === 23 || $currentHour === 0) {
             $searchEvent = $this->eventFromFunction($summary->body(), 'jSearch');
             if ($searchEvent !== null) {
                 $today = Carbon::today(self::BOOKING_TIMEZONE);
-                foreach ([[$today, ''], [$today->copy()->addDay(), '0000H']] as [$date, $slot]) {
+                $dateSearches = [[$today, '']];
+                if ($currentHour === 23) {
+                    $dateSearches[] = [$today->copy()->addDay(), '0000H'];
+                } else {
+                    $dateSearches[] = [$today->copy()->subDay(), '2300H'];
+                }
+                foreach ($dateSearches as [$date, $slot]) {
                     $dateText = $date->format('m/d/Y');
                     $searchResponse = $this->brokerCall($client, $jar, $url, $searchEvent, [
                         $dateText, $slot, '', '', '', '', '', '', '',
@@ -240,16 +252,11 @@ class BookingSystemService
         return null;
     }
 
-    private function isLateNightBookingWindow(): bool
-    {
-        $now = Carbon::now(self::BOOKING_TIMEZONE);
-        return $now->hour >= 23;
-    }
-
     /**
      * During 11:00 PM through 11:59 PM, tomorrow's midnight booking is also
-     * valid. At midnight the date has rolled over, so tomorrow is no longer
-     * treated as an exception; it is simply today's booking date.
+     * valid. During 12:00 AM through 12:59 AM, yesterday's 2300H booking is
+     * also valid. At midnight, today's 0000H booking is naturally valid as
+     * today's booking date.
      */
     private function isEligibleBooking(array $booking): bool
     {
@@ -262,9 +269,16 @@ class BookingSystemService
         $today = Carbon::today(self::BOOKING_TIMEZONE);
         if ($bookingDate->isSameDay($today)) return true;
 
-        return $this->isLateNightBookingWindow()
-            && $bookingDate->isSameDay($today->copy()->addDay())
-            && strtoupper(trim((string) ($booking['time_slot'] ?? ''))) === '0000H';
+        $currentHour = Carbon::now(self::BOOKING_TIMEZONE)->hour;
+        $timeSlot = strtoupper(trim((string) ($booking['time_slot'] ?? '')));
+
+        if ($currentHour === 23) {
+            return $bookingDate->isSameDay($today->copy()->addDay()) && $timeSlot === '0000H';
+        }
+
+        return $currentHour === 0
+            && $bookingDate->isSameDay($today->copy()->subDay())
+            && $timeSlot === '2300H';
     }
 
     private function parseBookingDate(string $bookingDate): Carbon
