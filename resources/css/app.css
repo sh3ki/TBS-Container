@@ -135,8 +135,14 @@
             max-height: 650px;
         }
 
+        /* Keep the desktop Serving panel at approximately 3.5 serving cards. */
+        .queue-serving-panel {
+            min-height: 440px;
+            max-height: 440px;
+        }
+
         .queue-panel-serving-compact {
-            min-height: 0;
+            min-height: 440px;
             max-height: 440px;
         }
     }
