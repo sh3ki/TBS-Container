@@ -4,7 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import type { CSSProperties } from 'react';
-import { Bell, BellRing, Box, CheckCircle2, ChevronDown, ChevronUp, CircleHelp, CircleX, List, Megaphone, Pause, Radio, RotateCwFadingClock, ScanQrCode, Truck, X } from 'lucide-react';
+import { Bell, BellRing, Box, CheckCircle2, ChevronDown, ChevronUp, CircleHelp, CircleX, List, Megaphone, Pause, Radio, RotateCwFadingClock, ScanQrCode, Truck, Volume2, VolumeX, X } from 'lucide-react';
 import { activeQueueCardColors, activeQueueLabel, activeQueueRuntime, activeQueueRuntimeColor, servingAccentColors, servingCardColors, servingPlateTextColor, servingRuntime } from '@/lib/queueServing';
 
 interface QueueEntry {
@@ -159,6 +159,8 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
     const [arrivalQrPosition, setArrivalQrPosition] = useState({ right: 20, bottom: 20 });
     const [qrWalkthroughPending, setQrWalkthroughPending] = useState(false);
     const [expandedNotificationIds, setExpandedNotificationIds] = useState<number[]>([]);
+    const adVideoRef = useRef<HTMLVideoElement | null>(null);
+    const [adMuted, setAdMuted] = useState(false);
     const notificationsInitializedRef = useRef(false);
     const knownNotificationIdsRef = useRef<Set<number>>(new Set());
     const notificationsOpenRef = useRef(false);
@@ -168,6 +170,16 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
     const time = new Intl.DateTimeFormat('en-PH', { hour: '2-digit', minute: '2-digit', hour12: true }).format(now);
     const date = new Intl.DateTimeFormat('en-PH', { weekday: 'long', month: 'long', day: '2-digit', year: 'numeric' }).format(now);
     const mobileDateParts = new Intl.DateTimeFormat('en-PH', { weekday: 'short', month: '2-digit', day: '2-digit', year: '2-digit' }).formatToParts(now);
+
+    const toggleAdAudio = () => {
+        const video = adVideoRef.current;
+        if (!video) return;
+
+        const nextMuted = !video.muted;
+        video.muted = nextMuted;
+        setAdMuted(nextMuted);
+        void video.play().catch(() => undefined);
+    };
     const mobileDatePart = (type: string) => mobileDateParts.find((part) => part.type === type)?.value ?? '';
     const mobileDate = `${mobileDatePart('weekday').toUpperCase()}, ${mobileDatePart('month')}-${mobileDatePart('day')}-${mobileDatePart('year')}`;
     const normalizedVisiblePlate = normalizePlate(visiblePlateNo);
@@ -422,8 +434,25 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                         </div>
                         <div className="queue-serving-area">
                             <QueuePanel title="SERVING" entries={queue.serving} kind="serving" servingCapacity={servingCapacity} now={now} greenServing={greenServing} compactServingHeight={compactServingHeight} onEntryClick={interactive ? openEntryDetails : undefined} onNotificationClick={showNotifications ? openNotifications : undefined} visiblePlateNo={showNotifications ? normalizedVisiblePlate : undefined} notificationCount={showNotifications ? displayNotificationCount : 0} hideCount={Boolean(normalizedVisiblePlate)} />
-                            <div className="queue-video-container flex aspect-video min-h-0 items-center justify-center overflow-hidden rounded-xl border border-[#d8dde3] bg-[#31393C] text-sm font-semibold text-white/70 shadow-sm" aria-label="Video container">
-                                Video will be added here
+                            <div className="queue-video-container relative min-h-0 overflow-hidden rounded-xl border border-[#d8dde3] bg-[#31393C] shadow-sm" aria-label="TBS advertisement video">
+                                <video
+                                    ref={adVideoRef}
+                                    className="h-full w-full object-cover"
+                                    src="/videos/tbs%20ads.mp4"
+                                    autoPlay
+                                    loop
+                                    playsInline
+                                    preload="auto"
+                                />
+                                <button
+                                    type="button"
+                                    onClick={toggleAdAudio}
+                                    className="absolute bottom-3 right-3 flex h-10 w-10 items-center justify-center text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] outline-none transition hover:text-cyan-200 focus:outline-none focus:ring-0"
+                                    aria-label={adMuted ? 'Unmute advertisement' : 'Mute advertisement'}
+                                    title={adMuted ? 'Unmute advertisement' : 'Mute advertisement'}
+                                >
+                                    {adMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+                                </button>
                             </div>
                         </div>
                     </div>
