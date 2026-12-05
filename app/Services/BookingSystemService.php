@@ -14,7 +14,7 @@ class BookingSystemService
 {
     private const BOOKING_TIMEZONE = 'Asia/Manila';
 
-    public function findVerifiedBooking(string $containerNo): array
+    public function findVerifiedBooking(string $containerNo, bool $enforceTimeWindow = true): array
     {
         ['url' => $url, 'username' => $username, 'password' => $password, 'login_url' => $loginUrl, 'timeout' => $timeout] = $this->credentials();
 
@@ -71,8 +71,11 @@ class BookingSystemService
             }
         }
         if ($booking === null) $booking = $this->findBookingRow($summary->body(), $containerNo);
-        if ($booking === null || !$this->isEligibleBooking($booking) || strtoupper($booking['status']) !== 'VERIFIED') {
+        if ($booking === null || !$this->isBookingDateEligible($booking) || strtoupper($booking['status']) !== 'VERIFIED') {
             throw new BookingLookupException('Booking is not verified in Booking System.');
+        }
+        if ($enforceTimeWindow && !$this->isWithinBookingTimeWindow($booking)) {
+            throw new BookingLookupException('Booking should be verified 1 hour before or 2 hours after.');
         }
 
         if ($booking['booking_date'] === '' || $booking['time_slot'] === '') {
@@ -106,7 +109,7 @@ class BookingSystemService
         ];
     }
 
-    public function findEarliestVerifiedBookingByPlate(string $plateNo, array $excludedRefNos = []): array
+    public function findEarliestVerifiedBookingByPlate(string $plateNo, array $excludedRefNos = [], bool $enforceTimeWindow = true): array
     {
         $normalizedPlateNo = self::normalizeIdentifier($plateNo);
         $response = $this->fetchInitialSummaryBrokerResponse();
@@ -115,7 +118,7 @@ class BookingSystemService
 
         foreach ($this->parseBrokerBookings($response) as $booking) {
             if (self::normalizeIdentifier($booking['plate_no']) !== $normalizedPlateNo) continue;
-            if (!$this->isEligibleBooking($booking) || strtoupper($booking['status']) !== 'VERIFIED') continue;
+            if (!$this->isBookingDateEligible($booking) || strtoupper($booking['status']) !== 'VERIFIED') continue;
             if ($booking['ref_no'] !== '' && isset($excluded[$booking['ref_no']])) continue;
             try {
                 $booking['booking_time'] = $this->parseBookingTime($booking['booking_date'], $booking['time_slot']);
@@ -126,6 +129,13 @@ class BookingSystemService
         }
 
         if ($candidates === []) throw new BookingLookupException('Booking is not verified in Booking System.');
+        if ($enforceTimeWindow) {
+            $eligibleCandidates = array_values(array_filter($candidates, fn (array $booking): bool => $this->isWithinBookingTimeWindow($booking)));
+            if ($eligibleCandidates === []) {
+                throw new BookingLookupException('Booking should be verified 1 hour before or 2 hours after.');
+            }
+            $candidates = $eligibleCandidates;
+        }
         usort($candidates, static fn (array $a, array $b) => strcmp($a['booking_time'], $b['booking_time']));
         return [
             'ref_no' => $candidates[0]['ref_no'],
@@ -246,7 +256,7 @@ class BookingSystemService
         $containerNo = self::normalizeIdentifier($containerNo);
         foreach ($this->parseBrokerBookings($response) as $booking) {
             if (self::normalizeIdentifier($booking['container_no']) !== $containerNo) continue;
-            if (!$this->isEligibleBooking($booking) || strtoupper($booking['status']) !== 'VERIFIED') continue;
+            if (!$this->isBookingDateEligible($booking) || strtoupper($booking['status']) !== 'VERIFIED') continue;
             return $booking;
         }
         return null;
@@ -258,7 +268,7 @@ class BookingSystemService
      * also valid. At midnight, today's 0000H booking is naturally valid as
      * today's booking date.
      */
-    private function isEligibleBooking(array $booking): bool
+    private function isBookingDateEligible(array $booking): bool
     {
         try {
             $bookingDate = $this->parseBookingDate($booking['booking_date'] ?? '');
@@ -279,6 +289,22 @@ class BookingSystemService
         return $currentHour === 0
             && $bookingDate->isSameDay($today->copy()->subDay())
             && $timeSlot === '2300H';
+    }
+
+    private function isWithinBookingTimeWindow(array $booking): bool
+    {
+        try {
+            $bookingTime = Carbon::createFromFormat(
+                'Y-m-d H:i:s',
+                $this->parseBookingTime((string) ($booking['booking_date'] ?? ''), (string) ($booking['time_slot'] ?? '')),
+                self::BOOKING_TIMEZONE,
+            );
+            $now = Carbon::now(self::BOOKING_TIMEZONE);
+            return $now->greaterThanOrEqualTo($bookingTime->copy()->subHour())
+                && $now->lessThan($bookingTime->copy()->addHours(2));
+        } catch (BookingLookupException) {
+            return false;
+        }
     }
 
     private function parseBookingDate(string $bookingDate): Carbon
