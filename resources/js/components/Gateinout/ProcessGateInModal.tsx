@@ -20,10 +20,12 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { saveFieldHistory } from '@/components/CachedFieldHistory';
 import { ModernButton } from '@/components/modern';
-import { Printer, Calendar } from 'lucide-react';
+import { Printer, Calendar, FileText } from 'lucide-react';
 import axios from 'axios';
 import { colors } from '@/lib/colors';
 import ContainerImagesStrip from '@/components/Gateinout/ContainerImagesStrip';
+import DocsFeeModal from '@/components/Gateinout/DocsFeeModal';
+import { DocsFeePreview } from '@/components/Gateinout/DocsFeeSummary';
 import { ModernConfirmDialog } from '@/components/modern';
 
 const getApiErrorMessage = (error: unknown, fallback: string): string => {
@@ -78,6 +80,7 @@ interface ProcessGateInModalProps {
         container_no: string;
         client_id: number;
         client_name: string;
+        client_code?: string;
         plate_no?: string;
         phone_number?: string | null;
         hauler?: string;
@@ -106,6 +109,8 @@ export default function ProcessGateInModal({
     const [showQueueConfirmation, setShowQueueConfirmation] = useState(false);
     const submitInProgressRef = useRef(false);
     const [defaultLoadId, setDefaultLoadId] = useState('');
+    const [docsFeePreview, setDocsFeePreview] = useState<DocsFeePreview | null>(null);
+    const [showDocsFeeModal, setShowDocsFeeModal] = useState(false);
     const initialFormData = {
         date_manufactured: '',
         status: '',
@@ -198,6 +203,25 @@ export default function ProcessGateInModal({
     const page = usePage();
     const auth = (page.props as Record<string, any>).auth as { user?: { full_name?: string } };
     const currentUserFullName = auth?.user?.full_name || '';
+
+    useEffect(() => {
+        const sizeType = formData.sizetype;
+        if (!open || !record?.client_id) {
+            setDocsFeePreview(null);
+            return;
+        }
+
+        void axios.get('/api/gateinout/docs-fee-preview', {
+            params: {
+                client_id: record.client_id,
+                size_type: sizeType || undefined,
+                gate_status: 'IN',
+                container_no: record.container_no,
+            },
+        }).then((response) => {
+            setDocsFeePreview(response.data?.success && response.data?.data?.is_exception ? response.data.data : null);
+        }).catch(() => setDocsFeePreview(null));
+    }, [open, record?.client_id, record?.container_no, formData.sizetype]);
 
     const formatDateForDisplay = (dateStr: string): string => {
         if (!dateStr) return '';
@@ -579,6 +603,12 @@ export default function ProcessGateInModal({
                             <ModernButton type="button" variant="toggle" onClick={onClose}>
                                 Cancel
                             </ModernButton>
+                            {docsFeePreview?.is_exception && (
+                                <ModernButton type="button" variant="primary" onClick={() => setShowDocsFeeModal(true)}>
+                                    <FileText className="h-4 w-4" />
+                                    Fee
+                                </ModernButton>
+                            )}
                             <ModernButton type="submit" variant="add" disabled={isSubmitting}>
                                 <Printer className="w-4 h-4" />
                                 {isSubmitting ? 'Saving...' : 'Save & Print'}
@@ -587,6 +617,15 @@ export default function ProcessGateInModal({
                     </form>
                 </DialogContent>
             </Dialog>
+
+            <DocsFeeModal
+                open={showDocsFeeModal}
+                onClose={() => setShowDocsFeeModal(false)}
+                gateStatus="IN"
+                preview={docsFeePreview}
+                clientCode={record?.client_code}
+                containerNo={record?.container_no}
+            />
 
             <ModernConfirmDialog
                 open={showQueueConfirmation}
