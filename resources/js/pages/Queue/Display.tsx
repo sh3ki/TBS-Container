@@ -160,7 +160,7 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
     const [qrWalkthroughPending, setQrWalkthroughPending] = useState(false);
     const [expandedNotificationIds, setExpandedNotificationIds] = useState<number[]>([]);
     const adVideoRef = useRef<HTMLVideoElement | null>(null);
-    const [adMuted, setAdMuted] = useState(false);
+    const [adMuted, setAdMuted] = useState(true);
     const notificationsInitializedRef = useRef(false);
     const knownNotificationIdsRef = useRef<Set<number>>(new Set());
     const notificationsOpenRef = useRef(false);
@@ -180,6 +180,25 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
         setAdMuted(nextMuted);
         void video.play().catch(() => undefined);
     };
+
+    useEffect(() => {
+        const enableAdAudioOnFirstInteraction = (event: globalThis.PointerEvent) => {
+            const target = event.target as Element | null;
+            if (target?.closest('[data-queue-ad-volume]')) return;
+
+            const video = adVideoRef.current;
+            if (video) {
+                video.muted = false;
+                setAdMuted(false);
+                void video.play().catch(() => undefined);
+            }
+
+            document.removeEventListener('pointerdown', enableAdAudioOnFirstInteraction, true);
+        };
+
+        document.addEventListener('pointerdown', enableAdAudioOnFirstInteraction, true);
+        return () => document.removeEventListener('pointerdown', enableAdAudioOnFirstInteraction, true);
+    }, []);
     const mobileDatePart = (type: string) => mobileDateParts.find((part) => part.type === type)?.value ?? '';
     const mobileDate = `${mobileDatePart('weekday').toUpperCase()}, ${mobileDatePart('month')}-${mobileDatePart('day')}-${mobileDatePart('year')}`;
     const normalizedVisiblePlate = normalizePlate(visiblePlateNo);
@@ -441,12 +460,14 @@ export default function QueueDisplay({ greenServing = true, visiblePlateNo, show
                                     src="/videos/tbs%20ads.mp4"
                                     autoPlay
                                     loop
+                                    muted
                                     playsInline
                                     preload="auto"
                                 />
                                 <button
                                     type="button"
                                     onClick={toggleAdAudio}
+                                    data-queue-ad-volume="true"
                                     className="absolute bottom-3 right-3 flex h-10 w-10 items-center justify-center text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] outline-none transition hover:text-cyan-200 focus:outline-none focus:ring-0"
                                     aria-label={adMuted ? 'Unmute advertisement' : 'Mute advertisement'}
                                     title={adMuted ? 'Unmute advertisement' : 'Mute advertisement'}
