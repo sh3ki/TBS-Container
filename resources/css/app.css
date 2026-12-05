@@ -52,6 +52,13 @@
         gap: 0.75rem;
     }
 
+    /* Keep the advertisement fully visible beneath the serving panel. */
+    .queue-video-container {
+        aspect-ratio: 16 / 9;
+        max-height: calc(100dvh - 625px);
+        width: 100%;
+    }
+
     .queue-notification-shake {
         transform-origin: top center;
         animation: queue-notification-shake 2s ease-in-out infinite;
