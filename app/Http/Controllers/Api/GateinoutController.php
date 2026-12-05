@@ -648,13 +648,13 @@ class GateinoutController extends Controller
         $queueEntries = DB::table($table)
             ->where('direction', $direction)
             ->where('id', '<>', $newId)
-            ->whereIn('status', ['waiting', 'standby', 'calling', 'floating'])
+            ->whereIn('status', ['waiting', 'standby', 'calling', 'arrived', 'floating'])
             ->orderBy('waiting_number')
             ->orderBy('id')
             ->lockForUpdate()
             ->get(['id', 'status', 'booking_time', 'is_priority']);
 
-        // Calling and floating entries already have priority. Keep them and
+        // Calling, arrived, and floating entries already have priority. Keep them and
         // anything before them in place, then insert the new waiting entry
         // below the latest active entry. Booking time controls the order only
         // within the waiting entries below that protected active block.
