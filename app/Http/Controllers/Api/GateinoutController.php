@@ -99,13 +99,13 @@ class GateinoutController extends Controller
                 ->leftJoin('container_size_type as queue_size', 'queue_size.s_id', '=', 'queue_pre.size_type')
                 ->leftJoin('queue_standby_status as queue_standby', 'queue_standby.id', '=', 'queue_entries.standby_id')
                 ->where('queue_entries.direction', 'IN')->whereIn('queue_entries.status', $activeStatuses)->whereNull('queue_entries.completed_at')
-                ->orderBy('queue_entries.waiting_number')->get(['queue_entries.id', 'queue_entries.plate_no', 'queue_entries.status', 'queue_entries.waiting_number', 'queue_entries.booking_time', 'queue_entries.manual_reason', 'queue_entries.manual_guard_user_id', 'queue_entries.calling_at', 'queue_entries.arrived_at', 'queue_entries.floating_at', DB::raw('COALESCE(' . $this->prefix . 'queue_entries.standby_at, ' . $this->prefix . 'queue_entries.updated_at) as standby_at'), 'queue_standby.code as standby_code', 'queue_size.size as size_type_size', 'queue_size.type as size_type_type']);
+                ->orderBy('queue_entries.waiting_number')->get(['queue_entries.id', 'queue_entries.plate_no', 'queue_entries.status', 'queue_entries.waiting_number', 'queue_entries.booking_time', 'queue_entries.is_exception', 'queue_entries.manual_reason', 'queue_entries.manual_guard_user_id', 'queue_entries.calling_at', 'queue_entries.arrived_at', 'queue_entries.floating_at', DB::raw('COALESCE(' . $this->prefix . 'queue_entries.standby_at, ' . $this->prefix . 'queue_entries.updated_at) as standby_at'), 'queue_standby.code as standby_code', 'queue_size.size as size_type_size', 'queue_size.type as size_type_type']);
             $waitingOut = DB::table('queue_entries')
                 ->leftJoin('pre_inventory as queue_pre', 'queue_pre.p_id', '=', 'queue_entries.pre_inventory_id')
                 ->leftJoin('container_size_type as queue_size', 'queue_size.s_id', '=', 'queue_pre.size_type')
                 ->leftJoin('queue_standby_status as queue_standby', 'queue_standby.id', '=', 'queue_entries.standby_id')
                 ->where('queue_entries.direction', 'OUT')->whereIn('queue_entries.status', $activeStatuses)->whereNull('queue_entries.completed_at')
-                ->orderBy('queue_entries.waiting_number')->get(['queue_entries.id', 'queue_entries.plate_no', 'queue_entries.status', 'queue_entries.waiting_number', 'queue_entries.booking_time', 'queue_entries.manual_reason', 'queue_entries.manual_guard_user_id', 'queue_entries.calling_at', 'queue_entries.arrived_at', 'queue_entries.floating_at', DB::raw('COALESCE(' . $this->prefix . 'queue_entries.standby_at, ' . $this->prefix . 'queue_entries.updated_at) as standby_at'), 'queue_standby.code as standby_code', 'queue_size.size as size_type_size', 'queue_size.type as size_type_type']);
+                ->orderBy('queue_entries.waiting_number')->get(['queue_entries.id', 'queue_entries.plate_no', 'queue_entries.status', 'queue_entries.waiting_number', 'queue_entries.booking_time', 'queue_entries.is_exception', 'queue_entries.manual_reason', 'queue_entries.manual_guard_user_id', 'queue_entries.calling_at', 'queue_entries.arrived_at', 'queue_entries.floating_at', DB::raw('COALESCE(' . $this->prefix . 'queue_entries.standby_at, ' . $this->prefix . 'queue_entries.updated_at) as standby_at'), 'queue_standby.code as standby_code', 'queue_size.size as size_type_size', 'queue_size.type as size_type_type']);
             $serving = DB::table('queue_entries')
                 ->leftJoin('pre_inventory as queue_pre', 'queue_pre.p_id', '=', 'queue_entries.pre_inventory_id')
                 ->leftJoin('container_size_type as queue_size', 'queue_size.s_id', '=', 'queue_pre.size_type')
@@ -411,11 +411,27 @@ class GateinoutController extends Controller
                         ->where('direction', $entry->direction)
                         ->where('status', 'waiting')
                         ->whereNull('completed_at')
+                        ->when((bool) $entry->is_exception, fn ($query) => $query->where('is_exception', true), fn ($query) => $query->where('is_exception', false))
                         ->orderBy('waiting_number')
                         ->orderBy('id')
                         ->lockForUpdate()
                         ->first();
-                abort_unless($firstEligible && (int) $firstEligible->id === (int) $entry->id, 409, 'Only the first eligible truck can be called from Queue Planner.');
+                if ((bool) $entry->is_exception) {
+                    $firstNormalWaiting = DB::table('queue_entries')
+                        ->where('direction', $entry->direction)
+                        ->where('status', 'waiting')
+                        ->whereNull('completed_at')
+                        ->where('is_exception', false)
+                        ->orderBy('waiting_number')
+                        ->orderBy('id')
+                        ->lockForUpdate()
+                        ->first();
+                    $isFirstException = $firstEligible && (int) $firstEligible->id === (int) $entry->id;
+                    $isFirstNormal = $firstNormalWaiting && (int) $firstNormalWaiting->id === (int) $entry->id;
+                    abort_unless($isFirstException || $isFirstNormal, 409, 'Only the first eligible truck can be called from Queue Planner.');
+                } else {
+                    abort_unless($firstEligible && (int) $firstEligible->id === (int) $entry->id, 409, 'Only the first eligible truck can be called from Queue Planner.');
+                }
             }
 
             if ($context === 'planner' && $validated['status'] === 'standby') {
@@ -627,13 +643,13 @@ class GateinoutController extends Controller
         return response()->json(['success' => true, 'data' => $result]);
     }
 
-    private function addQueueEntry(string $plateNo, string $direction, ?array $booking = null, ?int $preInventoryId = null, bool $insertAtTopOfWaiting = false): int
+    private function addQueueEntry(string $plateNo, string $direction, ?array $booking = null, ?int $preInventoryId = null, bool $isException = false): int
     {
         $table = 'queue_entries';
         $newId = DB::table($table)->insertGetId([
             'plate_no' => $plateNo,
             'pre_inventory_id' => $preInventoryId,
-            'is_priority' => $insertAtTopOfWaiting,
+            'is_exception' => $isException,
             'ref_no' => $booking['ref_no'] ?? null,
             'direction' => $direction,
             'status' => 'waiting',
@@ -652,7 +668,7 @@ class GateinoutController extends Controller
             ->orderBy('waiting_number')
             ->orderBy('id')
             ->lockForUpdate()
-            ->get(['id', 'status', 'booking_time', 'is_priority']);
+            ->get(['id', 'status', 'booking_time']);
 
         // Calling, arrived, and floating entries already have priority. Keep them and
         // anything before them in place, then insert the new waiting entry
@@ -672,30 +688,19 @@ class GateinoutController extends Controller
             ? $queueEntries->slice($latestActiveIndex + 1)->values()
             : $queueEntries;
 
-        if ($insertAtTopOfWaiting) {
-            // Client and hauler exceptions for a Not-in-Booking submission are
-            // manually prioritized. Keep existing priority entries in FIFO
-            // order, then place ordinary waiting entries after that block.
-            // Active calling/floating entries stay protected.
-            $priorityWaiting = $waiting->filter(static fn ($queuedEntry) => (bool) $queuedEntry->is_priority)->values();
-            $regularWaiting = $waiting->reject(static fn ($queuedEntry) => (bool) $queuedEntry->is_priority)->values();
-            $waiting = $priorityWaiting->concat($regularWaiting)->values();
-            $insertAt = $priorityWaiting->count();
-        } else {
-            // Waiting and standby entries share the booking-time order.
-            // Calling and floating entries remain protected at the front.
-            $waiting = $waiting->sortBy(function ($queuedEntry) {
-                return strtotime((string) $queuedEntry->booking_time) ?: PHP_INT_MAX;
-            })->values();
+        // Waiting and standby entries share the booking-time order. Calling,
+        // arrived, and floating entries remain protected at the front.
+        $waiting = $waiting->sortBy(function ($queuedEntry) {
+            return strtotime((string) $queuedEntry->booking_time) ?: PHP_INT_MAX;
+        })->values();
 
-            $newBookingTime = $booking['booking_time'] ?? now();
-            $newBookingKey = (string) $newBookingTime;
-            $insertAt = count($waiting);
-            foreach ($waiting as $index => $queuedEntry) {
-                if (strtotime((string) $queuedEntry->booking_time) > (strtotime($newBookingKey) ?: PHP_INT_MAX)) {
-                    $insertAt = $index;
-                    break;
-                }
+        $newBookingTime = $booking['booking_time'] ?? now();
+        $newBookingKey = (string) $newBookingTime;
+        $insertAt = count($waiting);
+        foreach ($waiting as $index => $queuedEntry) {
+            if (strtotime((string) $queuedEntry->booking_time) > (strtotime($newBookingKey) ?: PHP_INT_MAX)) {
+                $insertAt = $index;
+                break;
             }
         }
 
@@ -1075,7 +1080,7 @@ class GateinoutController extends Controller
                     'IN',
                     $booking,
                     (int) $preInventoryId,
-                    $notInBooking && $bookingDependent
+                    $notInBooking
                 );
             
                 $clientName = $resolvedClientId
@@ -1257,7 +1262,7 @@ class GateinoutController extends Controller
                     'OUT',
                     $booking,
                     (int) $preInventoryId,
-                    $notInBooking && $bookingDependent
+                    $notInBooking
                 );
             
                 $clientName = $clientId
