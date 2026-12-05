@@ -75,6 +75,77 @@ class GateinoutController extends Controller
         $this->prefix = env('DB_PREFIX', 'fjp_');
     }
 
+    /**
+     * Preview the configured Docs Fee exception charges for a gate modal.
+     */
+    public function getDocsFeePreview(Request $request)
+    {
+        $validated = $request->validate([
+            'client_id' => ['required', 'integer'],
+            'size_type' => ['nullable', 'integer'],
+            'gate_status' => ['required', 'in:IN,OUT'],
+            'container_no' => ['nullable', 'string', 'size:11'],
+        ]);
+
+        $settings = DB::table('app_settings')->where('setting_id', 1)->first();
+        $exceptionClientIds = collect(json_decode((string) ($settings?->docs_fee_client_ids ?? '[]'), true) ?: [])
+            ->map(fn ($id): int => (int) $id)
+            ->filter()
+            ->values();
+
+        if (!$exceptionClientIds->contains((int) $validated['client_id'])) {
+            return response()->json(['success' => true, 'data' => ['is_exception' => false]]);
+        }
+
+        if (empty($validated['size_type'])) {
+            return response()->json(['success' => true, 'data' => ['is_exception' => true, 'needs_size' => true]]);
+        }
+
+        $size = DB::table('container_size_type')
+            ->where('s_id', $validated['size_type'])
+            ->value('size');
+        $sizeKey = in_array((int) $size, [20, 22], true) ? '20' : '40';
+        $rateConfigs = collect(json_decode((string) ($settings?->docs_fee_client_rates ?? '[]'), true) ?: [])
+            ->keyBy(fn (array $rate): string => (string) ($rate['client_id'] ?? ''));
+        $direction = $validated['gate_status'] === 'IN' ? 'incoming' : 'outgoing';
+        $fees = data_get($rateConfigs->get((string) $validated['client_id'], []), "{$direction}.{$sizeKey}", []);
+        $storageDays = 1;
+        $dateIn = null;
+
+        if ($validated['gate_status'] === 'OUT' && !empty($validated['container_no'])) {
+            $inRecord = DB::table('inventory')
+                ->where('container_no', $validated['container_no'])
+                ->where('client_id', $validated['client_id'])
+                ->where('gate_status', 'IN')
+                ->where('complete', 0)
+                ->latest('i_id')
+                ->first(['date_added']);
+            $dateIn = $inRecord?->date_added;
+            $storageDays = $dateIn
+                ? max(0, Carbon::parse($dateIn)->startOfDay()->diffInDays(Carbon::today(), false))
+                : 0;
+        }
+
+        $handlingFee = (float) ($fees['handling_fee'] ?? 0);
+        $docsFee = (float) ($fees['docs_fee'] ?? 0);
+        $storageFee = (float) ($fees['storage_fee'] ?? 0) * $storageDays;
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'is_exception' => true,
+                'size' => $sizeKey,
+                'storage_days' => $storageDays,
+                'date_in' => $dateIn,
+                'storage_rate' => (float) ($fees['storage_fee'] ?? 0),
+                'handling_fee' => $handlingFee,
+                'docs_fee' => $docsFee,
+                'storage_fee' => $storageFee,
+                'total' => $handlingFee + $docsFee + $storageFee,
+            ],
+        ]);
+    }
+
     private function hasGateinoutAccess($user, string $permission): bool
     {
         if (!$user || !in_array($permission, ['acs_edit', 'acs_delete'], true)) {
