@@ -54,6 +54,7 @@ interface QueueEntry {
     waiting_number?: number;
     serving_number?: number;
     booking_time?: string | null;
+    is_exception?: boolean;
     manual_reason?: string | null;
     manual_guard_user_id?: number | null;
     serving_at?: string | null;
@@ -294,6 +295,11 @@ function QueueColumn({
                 const isFloating = entry.status === 'floating';
                 const firstWaitingIndex = list.findIndex(
                     (item) => item.status === 'waiting',
+                );
+                const firstExceptionWaitingIndex = list.findIndex(
+                    (item) =>
+                        item.status === 'waiting' &&
+                        item.is_exception === true,
                 );
                 const firstStandbyCodeIndex =
                     entry.status === 'standby'
@@ -561,7 +567,8 @@ function QueueColumn({
                                 <div className="flex flex-col items-stretch gap-1.5">
                                     {entry.status === 'waiting' &&
                                         (!plannerMode ||
-                                            index === firstWaitingIndex) && (
+                                            index === firstWaitingIndex ||
+                                            index === firstExceptionWaitingIndex) && (
                                             <button
                                                 type="button"
                                                 disabled={statusId === entry.id}
