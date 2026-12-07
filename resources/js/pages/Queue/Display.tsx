@@ -586,6 +586,8 @@ export default function QueueDisplay({
     >([]);
     const adVideoRef = useRef<HTMLVideoElement | null>(null);
     const [adMuted, setAdMuted] = useState(true);
+    const adScreenTouchedRef = useRef(false);
+    const adLoopedOnceRef = useRef(false);
     const notificationsInitializedRef = useRef(false);
     const knownNotificationIdsRef = useRef<Set<number>>(new Set());
     const notificationsOpenRef = useRef(false);
@@ -625,6 +627,19 @@ export default function QueueDisplay({
         void video.play().catch(() => undefined);
     };
 
+    const handleAdEnded = () => {
+        const video = adVideoRef.current;
+        if (!video) return;
+
+        adLoopedOnceRef.current = true;
+        if (adScreenTouchedRef.current) {
+            video.muted = false;
+            setAdMuted(false);
+        }
+        video.currentTime = 0;
+        void video.play().catch(() => undefined);
+    };
+
     useEffect(() => {
         const enableAdAudioOnFirstInteraction = (
             event: globalThis.PointerEvent,
@@ -632,18 +647,13 @@ export default function QueueDisplay({
             const target = event.target as Element | null;
             if (target?.closest('[data-queue-ad-volume]')) return;
 
+            adScreenTouchedRef.current = true;
             const video = adVideoRef.current;
-            if (video) {
+            if (video && adLoopedOnceRef.current) {
                 video.muted = false;
                 setAdMuted(false);
                 void video.play().catch(() => undefined);
             }
-
-            document.removeEventListener(
-                'pointerdown',
-                enableAdAudioOnFirstInteraction,
-                true,
-            );
         };
 
         document.addEventListener(
@@ -664,18 +674,23 @@ export default function QueueDisplay({
         if (!video) return;
 
         const startMutedPlayback = () => {
-            video.muted = true;
+            video.muted = !(
+                adScreenTouchedRef.current && adLoopedOnceRef.current
+            );
+            setAdMuted(video.muted);
             void video.play().catch(() => undefined);
         };
 
         video.addEventListener('loadeddata', startMutedPlayback);
         video.addEventListener('canplay', startMutedPlayback);
+        video.addEventListener('ended', handleAdEnded);
         startMutedPlayback();
 
         const retryTimer = window.setTimeout(startMutedPlayback, 500);
         return () => {
             video.removeEventListener('loadeddata', startMutedPlayback);
             video.removeEventListener('canplay', startMutedPlayback);
+            video.removeEventListener('ended', handleAdEnded);
             window.clearTimeout(retryTimer);
         };
     }, []);
@@ -924,6 +939,14 @@ export default function QueueDisplay({
 
     const dismissRulesAndStartTutorial = () => {
         if (!allowRulesDismiss) return;
+        adScreenTouchedRef.current = true;
+        adLoopedOnceRef.current = true;
+        const video = adVideoRef.current;
+        if (video) {
+            video.muted = false;
+            setAdMuted(false);
+            void video.play().catch(() => undefined);
+        }
         if (typeof window !== 'undefined') {
             window.localStorage.setItem(
                 'tbs_queue_walkthrough_language',
@@ -1334,8 +1357,7 @@ export default function QueueDisplay({
                                     ref={adVideoRef}
                                     className="h-full w-full object-cover"
                                     autoPlay
-                                    loop
-                                    muted
+                                    muted={adMuted}
                                     playsInline
                                     preload="auto"
                                 >
@@ -2417,7 +2439,11 @@ export default function QueueDisplay({
                             <button
                                 type="button"
                                 onClick={dismissRulesAndStartTutorial}
-                                disabled={!rulesCanAcknowledge}
+                                disabled={
+                                    showRulesModal &&
+                                    isFirstWalkthrough &&
+                                    !rulesCanAcknowledge
+                                }
                                 className="rounded-lg bg-[#3E9AF4] px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#2785dc] disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 {advisoryLanguage === 'en'
