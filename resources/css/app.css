@@ -107,10 +107,15 @@
 
         .queue-driver-notice {
             order: 3;
+            max-height: 240px;
+            overflow-y: auto;
         }
 
         .queue-video-container {
             order: 4;
+            aspect-ratio: 16 / 9;
+            min-height: 180px;
+            max-height: none;
         }
 
         .queue-serving-content {
