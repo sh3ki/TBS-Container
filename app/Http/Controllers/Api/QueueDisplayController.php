@@ -113,11 +113,12 @@ class QueueDisplayController extends Controller
 
         $plateNo = strtoupper(preg_replace('/[\s-]+/', '', (string) $session->plate_no) ?? '');
         $now = Carbon::now();
-        $queueEntryAlias = DB::getTablePrefix() . 'qe';
+        $queueEntryAlias = 'qe';
+        $queueEntryQualifiedAlias = DB::getTablePrefix() . $queueEntryAlias;
         $query = DB::table('queue_notifications')
             ->join('queue_entries as qe', 'qe.id', '=', 'queue_notifications.queue_entry_id')
             ->leftJoin('queue_standby_status', 'queue_standby_status.id', '=', 'queue_notifications.standby_status_id')
-            ->whereRaw("REPLACE(REPLACE(UPPER(`{$queueEntryAlias}`.`plate_no`), ' ', ''), '-', '') = ?", [$plateNo])
+            ->whereRaw("REPLACE(REPLACE(UPPER(`{$queueEntryQualifiedAlias}`.`plate_no`), ' ', ''), '-', '') = ?", [$plateNo])
             ->where(function ($statusQuery) use ($queueEntryAlias, $now) {
                 $statusQuery
                     ->where(function ($active) use ($queueEntryAlias) {
