@@ -106,7 +106,13 @@ export default function QueuePublic() {
         }
     };
 
+    const viewportHeight =
+        typeof window !== 'undefined' ? window.innerHeight : 800;
     const walkthroughTop = plateInputTarget ? plateInputTarget.bottom + 24 : 16;
+    const walkthroughMaxHeight = Math.max(
+        160,
+        viewportHeight - walkthroughTop - 16,
+    );
 
     if (checking)
         return (
@@ -362,7 +368,11 @@ export default function QueuePublic() {
                         />
                         <div
                             className="relative w-full rounded-2xl bg-white p-5 shadow-2xl sm:p-7"
-                            style={{ color: '#202a35' }}
+                            style={{
+                                color: '#202a35',
+                                maxHeight: walkthroughMaxHeight,
+                                overflowY: 'auto',
+                            }}
                         >
                             <button
                                 type="button"
