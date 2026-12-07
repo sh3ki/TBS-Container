@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-@import "tw-animate-css";
+@import 'tw-animate-css';
 
 @source '../views';
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
@@ -65,22 +65,63 @@
     }
 
     @keyframes queue-notification-shake {
-        0%, 50%, 100% { transform: rotate(0deg); }
-        5%, 15%, 25%, 35%, 45% { transform: rotate(7deg); }
-        10%, 20%, 30%, 40% { transform: rotate(-7deg); }
+        0%,
+        50%,
+        100% {
+            transform: rotate(0deg);
+        }
+        5%,
+        15%,
+        25%,
+        35%,
+        45% {
+            transform: rotate(7deg);
+        }
+        10%,
+        20%,
+        30%,
+        40% {
+            transform: rotate(-7deg);
+        }
     }
 
     @media (prefers-reduced-motion: reduce) {
-        .queue-notification-shake { animation: none; }
+        .queue-notification-shake {
+            animation: none;
+        }
     }
 
     @media (max-width: 767px) {
+        .queue-waiting-area,
+        .queue-serving-area {
+            display: contents;
+        }
+
+        .queue-waiting-panels {
+            order: 1;
+        }
+
+        .queue-serving-panel {
+            order: 2;
+        }
+
+        .queue-driver-notice {
+            order: 3;
+        }
+
+        .queue-video-container {
+            order: 4;
+        }
+
         .queue-serving-content {
             min-width: 0;
             overflow-x: auto;
             overscroll-behavior-x: contain;
             scrollbar-width: thin;
-            grid-template-columns: repeat(2, var(--serving-card-width)) !important;
+            grid-template-columns: repeat(
+                2,
+                var(--serving-card-width)
+            ) !important;
             column-gap: 0.75rem;
         }
 
@@ -299,7 +340,8 @@
 
     /* Floating animations for login page */
     @keyframes float {
-        0%, 100% {
+        0%,
+        100% {
             transform: translateY(0px);
         }
         50% {
@@ -308,7 +350,8 @@
     }
 
     @keyframes float-delay {
-        0%, 100% {
+        0%,
+        100% {
             transform: translateY(0px);
         }
         50% {
@@ -325,88 +368,189 @@
     }
 
     @keyframes queue-calling-pulse {
-        0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.18); }
-        50% { transform: scale(1.025); box-shadow: 0 0 0 7px rgba(59, 130, 246, 0.12); }
+        0%,
+        100% {
+            transform: scale(1);
+            box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.18);
+        }
+        50% {
+            transform: scale(1.025);
+            box-shadow: 0 0 0 7px rgba(59, 130, 246, 0.12);
+        }
     }
 
     @keyframes queue-arrived-pulse {
-        0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(139, 92, 246, 0.18); }
-        50% { transform: scale(1.025); box-shadow: 0 0 0 7px rgba(139, 92, 246, 0.12); }
+        0%,
+        100% {
+            transform: scale(1);
+            box-shadow: 0 0 0 0 rgba(139, 92, 246, 0.18);
+        }
+        50% {
+            transform: scale(1.025);
+            box-shadow: 0 0 0 7px rgba(139, 92, 246, 0.12);
+        }
     }
 
     @keyframes queue-floating-pulse {
-        0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.14); }
-        50% { transform: scale(1.012); box-shadow: 0 0 0 5px rgba(249, 115, 22, 0.08); }
+        0%,
+        100% {
+            transform: scale(1);
+            box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.14);
+        }
+        50% {
+            transform: scale(1.012);
+            box-shadow: 0 0 0 5px rgba(249, 115, 22, 0.08);
+        }
     }
 
-    .queue-calling-pulse { animation: queue-calling-pulse 1.2s ease-in-out infinite; }
-    .queue-arrived-pulse { animation: queue-arrived-pulse 1.2s ease-in-out infinite; }
+    .queue-calling-pulse {
+        animation: queue-calling-pulse 1.2s ease-in-out infinite;
+    }
+    .queue-arrived-pulse {
+        animation: queue-arrived-pulse 1.2s ease-in-out infinite;
+    }
     @keyframes queue-arrival-qr-pulse {
-        0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(139, 92, 246, 0.55), 0 0 0 0 rgba(216, 180, 254, 0.35); }
-        50% { transform: scale(1.1); box-shadow: 0 0 0 6px rgba(139, 92, 246, 0.2), 0 0 0 10px rgba(216, 180, 254, 0.12); }
+        0%,
+        100% {
+            transform: scale(1);
+            box-shadow:
+                0 0 0 0 rgba(139, 92, 246, 0.55),
+                0 0 0 0 rgba(216, 180, 254, 0.35);
+        }
+        50% {
+            transform: scale(1.1);
+            box-shadow:
+                0 0 0 6px rgba(139, 92, 246, 0.2),
+                0 0 0 10px rgba(216, 180, 254, 0.12);
+        }
     }
 
     @keyframes queue-arrival-qr-scan {
-        0%, 100% { top: 25%; opacity: .85; }
-        25%, 75% { top: 50%; opacity: 1; }
-        50% { top: 75%; opacity: .85; }
+        0%,
+        100% {
+            top: 25%;
+            opacity: 0.85;
+        }
+        25%,
+        75% {
+            top: 50%;
+            opacity: 1;
+        }
+        50% {
+            top: 75%;
+            opacity: 0.85;
+        }
     }
 
-    .queue-arrival-qr-pulse { animation: queue-arrival-qr-pulse 1.25s ease-in-out infinite; }
-    .queue-arrival-qr-scan-line { animation: queue-arrival-qr-scan 1.25s linear infinite; }
-    .queue-floating-pulse { animation: queue-floating-pulse 2.2s ease-in-out infinite; }
+    .queue-arrival-qr-pulse {
+        animation: queue-arrival-qr-pulse 1.25s ease-in-out infinite;
+    }
+    .queue-arrival-qr-scan-line {
+        animation: queue-arrival-qr-scan 1.25s linear infinite;
+    }
+    .queue-floating-pulse {
+        animation: queue-floating-pulse 2.2s ease-in-out infinite;
+    }
 
     @keyframes login-water {
-        from { transform: translate3d(0, 0, 0) scaleX(1.05); }
-        to { transform: translate3d(-7%, 0, 0) scaleX(1.05); }
+        from {
+            transform: translate3d(0, 0, 0) scaleX(1.05);
+        }
+        to {
+            transform: translate3d(-7%, 0, 0) scaleX(1.05);
+        }
     }
 
     @keyframes login-ship {
-        0%, 100% { transform: translate3d(-3%, 0, 0); }
-        50% { transform: translate3d(3%, -4px, 0); }
+        0%,
+        100% {
+            transform: translate3d(-3%, 0, 0);
+        }
+        50% {
+            transform: translate3d(3%, -4px, 0);
+        }
     }
 
     @keyframes login-light {
-        0%, 100% { opacity: .3; }
-        50% { opacity: .9; }
+        0%,
+        100% {
+            opacity: 0.3;
+        }
+        50% {
+            opacity: 0.9;
+        }
     }
 
     @keyframes login-scan {
-        from { transform: translateX(-120%); }
-        to { transform: translateX(240%); }
+        from {
+            transform: translateX(-120%);
+        }
+        to {
+            transform: translateX(240%);
+        }
     }
 
     @keyframes login-background-drift {
-        0%, 100% { transform: scale(1.02) translate3d(0, 0, 0); }
-        50% { transform: scale(1.045) translate3d(-.35%, -.15%, 0); }
+        0%,
+        100% {
+            transform: scale(1.02) translate3d(0, 0, 0);
+        }
+        50% {
+            transform: scale(1.045) translate3d(-0.35%, -0.15%, 0);
+        }
     }
 
     @keyframes login-water-shimmer {
-        from { transform: translateX(-8%); opacity: .12; }
-        to { transform: translateX(8%); opacity: .22; }
+        from {
+            transform: translateX(-8%);
+            opacity: 0.12;
+        }
+        to {
+            transform: translateX(8%);
+            opacity: 0.22;
+        }
     }
 
-    .login-water { animation: login-water 18s linear infinite alternate; }
-    .login-ship { animation: login-ship 9s ease-in-out infinite; }
-    .login-light { animation: login-light 3s ease-in-out infinite; }
-    .login-scan { animation: login-scan 8s ease-in-out infinite; }
-    .login-background-drift { animation: login-background-drift 24s ease-in-out infinite; }
-    .login-water-shimmer { animation: login-water-shimmer 13s ease-in-out infinite alternate; }
+    .login-water {
+        animation: login-water 18s linear infinite alternate;
+    }
+    .login-ship {
+        animation: login-ship 9s ease-in-out infinite;
+    }
+    .login-light {
+        animation: login-light 3s ease-in-out infinite;
+    }
+    .login-scan {
+        animation: login-scan 8s ease-in-out infinite;
+    }
+    .login-background-drift {
+        animation: login-background-drift 24s ease-in-out infinite;
+    }
+    .login-water-shimmer {
+        animation: login-water-shimmer 13s ease-in-out infinite alternate;
+    }
 
     @media (prefers-reduced-motion: reduce) {
-        .login-water, .login-ship, .login-light, .login-scan,
-        .login-background-drift, .login-water-shimmer,
-        .animate-float, .animate-float-delay { animation: none !important; }
+        .login-water,
+        .login-ship,
+        .login-light,
+        .login-scan,
+        .login-background-drift,
+        .login-water-shimmer,
+        .animate-float,
+        .animate-float-delay {
+            animation: none !important;
+        }
     }
 
     /* Force light mode for date picker calendar */
-    input[type="date"] {
+    input[type='date'] {
         color-scheme: light;
         position: relative;
     }
-    
+
     /* Hide the default calendar icon */
-    input[type="date"]::-webkit-calendar-picker-indicator {
+    input[type='date']::-webkit-calendar-picker-indicator {
         position: absolute;
         top: 0;
         left: 0;
@@ -419,8 +563,8 @@
         cursor: pointer;
         opacity: 0;
     }
-    
-    input[type="date"]::-webkit-datetime-edit {
+
+    input[type='date']::-webkit-datetime-edit {
         color: #111827;
     }
 
@@ -433,7 +577,7 @@
     /* Firefox: hide number input spin buttons.
      * Chrome/Safari use ::-webkit-inner/outer-spin-button (handled
      * in input.tsx via Tailwind); Firefox needs -moz-appearance. */
-    input[type="number"] {
+    input[type='number'] {
         -moz-appearance: textfield;
     }
 
@@ -441,8 +585,8 @@
      * itself because Firefox does not support ::-webkit-datetime-edit.
      * Chrome/Safari ignore this since their text is painted by
      * ::-webkit-datetime-edit which has higher specificity. */
-    input[type="date"],
-    input[type="time"] {
+    input[type='date'],
+    input[type='time'] {
         color: #111827;
     }
 
