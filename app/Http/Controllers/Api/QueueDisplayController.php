@@ -43,7 +43,7 @@ class QueueDisplayController extends Controller
         }
         $plateNo = strtoupper(preg_replace('/[\s-]+/', '', $credential) ?? '');
         $now = Carbon::now();
-        $entry = DB::table('queue_entries')
+        $entries = DB::table('queue_entries')
             ->whereRaw("REPLACE(REPLACE(UPPER(plate_no), ' ', ''), '-', '') = ?", [$plateNo])
             ->where(function ($query) use ($now) {
                 $query->where(function ($active) {
@@ -58,19 +58,27 @@ class QueueDisplayController extends Controller
                 });
             })
             ->orderByDesc('updated_at')
-            ->first(['id', 'plate_no', 'status', 'completed_at', 'forfeited_at']);
+            ->get(['id', 'plate_no', 'status', 'completed_at', 'forfeited_at']);
 
-        if (!$fullAccess && !$entry) return response()->json(['message' => 'This plate is no longer active in the queue.'], 422);
+        if (!$fullAccess && $entries->isEmpty()) return response()->json(['message' => 'This plate is no longer active in the queue.'], 422);
 
         $rawToken = Str::random(64);
-        $expiresAt = $now->copy()->addMinutes(30);
-        if (!$fullAccess && in_array($entry->status, ['completed', 'forfeited'], true)) {
-            $eventTime = $entry->status === 'completed' ? $entry->completed_at : $entry->forfeited_at;
-            $expiresAt = Carbon::parse($eventTime)->addMinutes(30);
+        $expiresAt = null;
+        if (!$fullAccess) {
+            $hasActiveEntry = $entries->contains(fn ($queueEntry) => in_array($queueEntry->status, ['waiting', 'standby', 'calling', 'arrived', 'floating', 'serving'], true));
+            if (!$hasActiveEntry) {
+                $latestFinalizedAt = $entries
+                    ->map(fn ($queueEntry) => $queueEntry->status === 'completed' ? $queueEntry->completed_at : $queueEntry->forfeited_at)
+                    ->filter()
+                    ->map(fn ($timestamp) => Carbon::parse($timestamp))
+                    ->sortDesc()
+                    ->first();
+                $expiresAt = $latestFinalizedAt?->copy()->addMinutes(30);
+            }
         }
         DB::table('queue_display_sessions')->insert([
             'token_hash' => hash('sha256', $rawToken),
-            'plate_no' => $fullAccess ? null : strtoupper(preg_replace('/[\s-]+/', '', (string) $entry->plate_no) ?? ''),
+            'plate_no' => $fullAccess ? null : $plateNo,
             'full_access' => $fullAccess,
             'expires_at' => $fullAccess ? null : $expiresAt,
             'last_used_at' => $now,
@@ -104,11 +112,30 @@ class QueueDisplayController extends Controller
         }
 
         $plateNo = strtoupper(preg_replace('/[\s-]+/', '', (string) $session->plate_no) ?? '');
+        $now = Carbon::now();
         $queueEntryAlias = DB::getTablePrefix() . 'qe';
         $query = DB::table('queue_notifications')
             ->join('queue_entries as qe', 'qe.id', '=', 'queue_notifications.queue_entry_id')
             ->leftJoin('queue_standby_status', 'queue_standby_status.id', '=', 'queue_notifications.standby_status_id')
-            ->whereRaw("REPLACE(REPLACE(UPPER(`{$queueEntryAlias}`.`plate_no`), ' ', ''), '-', '') = ?", [$plateNo]);
+            ->whereRaw("REPLACE(REPLACE(UPPER(`{$queueEntryAlias}`.`plate_no`), ' ', ''), '-', '') = ?", [$plateNo])
+            ->where(function ($statusQuery) use ($queueEntryAlias, $now) {
+                $statusQuery
+                    ->where(function ($active) use ($queueEntryAlias) {
+                        $active
+                            ->whereIn("{$queueEntryAlias}.status", ['waiting', 'standby', 'calling', 'arrived', 'floating', 'serving'])
+                            ->whereNull("{$queueEntryAlias}.completed_at");
+                    })
+                    ->orWhere(function ($completed) use ($queueEntryAlias, $now) {
+                        $completed
+                            ->where("{$queueEntryAlias}.status", 'completed')
+                            ->where("{$queueEntryAlias}.completed_at", '>=', $now->copy()->subMinutes(30));
+                    })
+                    ->orWhere(function ($forfeited) use ($queueEntryAlias, $now) {
+                        $forfeited
+                            ->where("{$queueEntryAlias}.status", 'forfeited')
+                            ->where("{$queueEntryAlias}.forfeited_at", '>=', $now->copy()->subMinutes(30));
+                    });
+            });
 
         $count = (clone $query)->count();
         $notifications = $query->orderByDesc('queue_notifications.created_at')
@@ -167,9 +194,61 @@ class QueueDisplayController extends Controller
         if ($token === '') return null;
 
         $session = DB::table('queue_display_sessions')->where('token_hash', hash('sha256', $token))->first();
-        if (!$session || ($session->expires_at !== null && Carbon::parse($session->expires_at)->isPast())) {
-            if ($session) DB::table('queue_display_sessions')->where('id', $session->id)->delete();
+        if (!$session) return null;
+
+        $session = $this->syncSessionExpiry($session);
+        if (!$session) return null;
+
+        return $session;
+    }
+
+    private function syncSessionExpiry(object $session): ?object
+    {
+        if ($session->full_access || !filled($session->plate_no)) return $session;
+
+        $now = Carbon::now();
+        $plateNo = strtoupper(preg_replace('/[\s-]+/', '', (string) $session->plate_no) ?? '');
+        $entries = DB::table('queue_entries')
+            ->whereRaw("REPLACE(REPLACE(UPPER(plate_no), ' ', ''), '-', '') = ?", [$plateNo])
+            ->get(['status', 'completed_at', 'forfeited_at']);
+
+        $hasActiveEntry = $entries->contains(fn ($entry) => in_array($entry->status, ['waiting', 'standby', 'calling', 'arrived', 'floating', 'serving'], true));
+        if ($hasActiveEntry) {
+            if ($session->expires_at !== null) {
+                DB::table('queue_display_sessions')->where('id', $session->id)->update([
+                    'expires_at' => null,
+                    'updated_at' => $now,
+                ]);
+                $session->expires_at = null;
+            }
+            return $session;
+        }
+
+        $latestFinalizedAt = $entries
+            ->filter(fn ($entry) => $entry->status === 'completed' || $entry->status === 'forfeited')
+            ->map(fn ($entry) => $entry->status === 'completed' ? $entry->completed_at : $entry->forfeited_at)
+            ->filter()
+            ->map(fn ($timestamp) => Carbon::parse($timestamp))
+            ->sortDesc()
+            ->first();
+
+        if (!$latestFinalizedAt) {
+            DB::table('queue_display_sessions')->where('id', $session->id)->delete();
             return null;
+        }
+
+        $expiresAt = $latestFinalizedAt->copy()->addMinutes(30);
+        if ($expiresAt->isPast()) {
+            DB::table('queue_display_sessions')->where('id', $session->id)->delete();
+            return null;
+        }
+
+        if ($session->expires_at === null || !Carbon::parse($session->expires_at)->equalTo($expiresAt)) {
+            DB::table('queue_display_sessions')->where('id', $session->id)->update([
+                'expires_at' => $expiresAt,
+                'updated_at' => $now,
+            ]);
+            $session->expires_at = $expiresAt;
         }
 
         return $session;
