@@ -1394,22 +1394,31 @@ export default function QueueDisplay({
                                         id="arrival-qr-title"
                                         className="text-lg font-black text-purple-800"
                                     >
-                                        Present QR Code
+                                        {advisoryLanguage === 'en'
+                                            ? 'Present QR Code'
+                                            : 'Ipakita ang QR Code'}
                                     </h2>
                                     <button
                                         type="button"
                                         onClick={() => setArrivalQrOpen(false)}
                                         className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-                                        aria-label="Close arrival QR code"
+                                        aria-label={
+                                            advisoryLanguage === 'en'
+                                                ? 'Close arrival QR code'
+                                                : 'Isara ang Arrival QR code'
+                                        }
                                     >
                                         <X className="h-5 w-5" />
                                     </button>
                                 </div>
                                 <p className="mt-2 text-sm text-slate-600">
-                                    Show this QR code to the TBS Guard when your
-                                    truck arrives at the yard.{' '}
+                                    {advisoryLanguage === 'en'
+                                        ? 'Show this QR code to the TBS Guard when your truck arrives at the yard.'
+                                        : 'Ipakita ang QR code na ito sa TBS Guard kapag dumating na ang inyong truck sa yard.'}{' '}
                                     {arrivalQr.activeCount > 1
-                                        ? `${arrivalQr.activeCount} Calling/Floating records will be marked arrived.`
+                                        ? advisoryLanguage === 'en'
+                                            ? `${arrivalQr.activeCount} Calling/Floating records will be marked arrived.`
+                                            : `${arrivalQr.activeCount} Calling/Floating record ang mamarkahang arrived.`
                                         : ''}
                                 </p>
                                 <div className="mx-auto mt-5 flex w-fit rounded-xl border-4 border-purple-100 bg-white p-3">
@@ -1421,8 +1430,10 @@ export default function QueueDisplay({
                                     />
                                 </div>
                                 <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-purple-50 px-3 py-1.5 text-xs font-bold text-purple-700">
-                                    <ScanQrCode className="h-4 w-4" /> One-time
-                                    arrival QR
+                                    <ScanQrCode className="h-4 w-4" />
+                                    {advisoryLanguage === 'en'
+                                        ? 'One-time arrival QR'
+                                        : 'Isang-gamit na Arrival QR'}
                                 </div>
                             </div>
                         </div>
@@ -1634,12 +1645,12 @@ export default function QueueDisplay({
                                         ? 'Your plate number'
                                         : 'Your arrival QR code'
                                 : tutorialStep === 1 && !isFirstWalkthrough
-                                  ? 'Mga Notification ng Inyong Truck'
+                                  ? 'Mga Notification ng Truck'
                                   : tutorialStep === 1
-                                    ? 'Mga notification ng inyong truck'
+                                    ? 'Mga notification ng truck'
                                     : tutorialStep === 2
                                       ? 'Ang plate number ng inyong truck'
-                                      : 'Ang Arrival QR code ng inyong truck'}
+                                      : 'Ang Arrival QR code'}
                         </p>
                         <p className="mt-2 text-sm leading-6 text-[#68737b]">
                             {advisoryLanguage === 'en'
