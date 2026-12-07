@@ -18,6 +18,7 @@ import {
     ChevronUp,
     CircleHelp,
     CircleX,
+    Languages,
     List,
     Megaphone,
     Pause,
@@ -567,6 +568,7 @@ export default function QueueDisplay({
     const [entryDetailsLoading, setEntryDetailsLoading] = useState(false);
     const [notifications, setNotifications] = useState<QueueNotification[]>([]);
     const [notificationsOpen, setNotificationsOpen] = useState(false);
+    const [languageModalOpen, setLanguageModalOpen] = useState(false);
     const [notificationCount, setNotificationCount] = useState(0);
     const [arrivalQr, setArrivalQr] = useState<{
         token: string;
@@ -1128,28 +1130,38 @@ export default function QueueDisplay({
                             </div>
                         </div>
                         {showNotifications && (
-                            <button
-                                data-queue-notification-bell="true"
-                                type="button"
-                                onClick={openNotifications}
-                                className={`relative rounded-md p-0 ${displayNotificationCount > 0 ? 'queue-notification-shake' : ''}`}
-                                aria-label={`Open ${displayNotificationCount} queue notifications`}
-                            >
-                                <Bell
-                                    className="h-5 w-5 fill-current sm:h-7 sm:w-7"
-                                    strokeWidth={2.5}
-                                />
-                                {displayNotificationCount > 0 && (
-                                    <span
-                                        className="absolute -top-1 -right-1 flex h-3 min-w-3 items-center justify-center rounded-full bg-red-600 px-0.5 text-[7px] leading-none font-black text-white ring-1 ring-[#3E9AF4] sm:-top-1.5 sm:-right-1.5"
-                                        aria-label={`${displayNotificationCount} notifications`}
-                                    >
-                                        {displayNotificationCount > 99
-                                            ? '99+'
-                                            : displayNotificationCount}
-                                    </span>
-                                )}
-                            </button>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setLanguageModalOpen(true)}
+                                    className="rounded-md p-0 text-white transition hover:text-white/80"
+                                    aria-label="Change language"
+                                >
+                                    <Languages className="h-5 w-5 sm:h-7 sm:w-7" />
+                                </button>
+                                <button
+                                    data-queue-notification-bell="true"
+                                    type="button"
+                                    onClick={openNotifications}
+                                    className={`relative rounded-md p-0 ${displayNotificationCount > 0 ? 'queue-notification-shake' : ''}`}
+                                    aria-label={`Open ${displayNotificationCount} queue notifications`}
+                                >
+                                    <Bell
+                                        className="h-5 w-5 fill-current sm:h-7 sm:w-7"
+                                        strokeWidth={2.5}
+                                    />
+                                    {displayNotificationCount > 0 && (
+                                        <span
+                                            className="absolute -top-1 -right-1 flex h-3 min-w-3 items-center justify-center rounded-full bg-red-600 px-0.5 text-[7px] leading-none font-black text-white ring-1 ring-[#3E9AF4] sm:-top-1.5 sm:-right-1.5"
+                                            aria-label={`${displayNotificationCount} notifications`}
+                                        >
+                                            {displayNotificationCount > 99
+                                                ? '99+'
+                                                : displayNotificationCount}
+                                        </span>
+                                    )}
+                                </button>
+                            </div>
                         )}
                     </div>
                 </header>
@@ -1359,6 +1371,75 @@ export default function QueueDisplay({
                     </div>
                 </div>
             </main>
+            {languageModalOpen && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4 py-6"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="queue-display-language-title"
+                >
+                    <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl sm:p-7">
+                        {advisoryLanguage === 'en' ? (
+                            <>
+                                <h2
+                                    id="queue-display-language-title"
+                                    className="text-xl font-black text-[#202a35]"
+                                >
+                                    Choose your language
+                                </h2>
+                                <p className="mt-2 text-sm leading-6 text-[#68737b]">
+                                    Select a language for the queue walkthroughs
+                                    and guidelines.
+                                </p>
+                            </>
+                        ) : (
+                            <>
+                                <h2
+                                    id="queue-display-language-title"
+                                    className="text-xl font-black text-[#202a35]"
+                                >
+                                    Piliin ang inyong wika
+                                </h2>
+                                <p className="mt-2 text-sm leading-6 text-[#68737b]">
+                                    Pumili ng wika para sa mga walkthrough at
+                                    gabay ng pila.
+                                </p>
+                            </>
+                        )}
+                        <div className="mt-6 grid grid-cols-2 gap-3">
+                            <button
+                                type="button"
+                                onClick={() => setAdvisoryLanguage('en')}
+                                className={`rounded-xl px-4 py-3 text-sm font-bold shadow-sm transition ${advisoryLanguage === 'en' ? 'bg-[#3E9AF4] text-white' : 'border border-[#cbd5e1] bg-white text-[#68737b] hover:border-[#3E9AF4]'}`}
+                            >
+                                English
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setAdvisoryLanguage('tl')}
+                                className={`rounded-xl px-4 py-3 text-sm font-bold shadow-sm transition ${advisoryLanguage === 'tl' ? 'bg-[#3E9AF4] text-white' : 'border border-[#cbd5e1] bg-white text-[#68737b] hover:border-[#3E9AF4]'}`}
+                            >
+                                Tagalog
+                            </button>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                window.localStorage.setItem(
+                                    'tbs_queue_walkthrough_language',
+                                    advisoryLanguage,
+                                );
+                                setLanguageModalOpen(false);
+                            }}
+                            className="mt-4 w-full rounded-xl bg-[#3E9AF4] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#2785dc]"
+                        >
+                            {advisoryLanguage === 'en'
+                                ? 'Continue'
+                                : 'Magpatuloy'}
+                        </button>
+                    </div>
+                </div>
+            )}
             {showNotifications && normalizedVisiblePlate && arrivalQr && (
                 <>
                     <button
