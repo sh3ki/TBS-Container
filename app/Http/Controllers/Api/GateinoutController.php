@@ -807,6 +807,15 @@ class GateinoutController extends Controller
         return $value === null ? true : (bool) $value;
     }
 
+    private function bookingTimeSlotRuleEnabled(string $direction): bool
+    {
+        $column = $direction === 'IN'
+            ? 'prein_booking_time_slot_rule_enabled'
+            : 'preout_booking_time_slot_rule_enabled';
+        $value = DB::table('app_settings')->where('setting_id', 1)->value($column);
+        return $value === null ? true : (bool) $value;
+    }
+
     private function bookingReferenceValues(array $booking, ?int $manualClientId = null): array
     {
         $shippingLine = trim((string) ($booking['shipping_line'] ?? ''));
@@ -1113,7 +1122,7 @@ class GateinoutController extends Controller
                 // Booking System verification is deliberately performed last,
                 // after every local Pre-In validation has passed.
                 $booking = $this->bookingScrapingEnabled() && !$notInBooking && ($bookingDependent || ($client && !$this->preInClientIsExcepted((int) $client->c_id)))
-                    ? app(BookingSystemService::class)->findVerifiedBooking($containerNo, $bookingDependent)
+                    ? app(BookingSystemService::class)->findVerifiedBooking($containerNo, $bookingDependent && $this->bookingTimeSlotRuleEnabled('IN'))
                     : null;
                 $matched = $booking && $bookingDependent ? $this->bookingReferenceValues($booking, $request->filled('booking_match_client_id') ? (int) $request->input('booking_match_client_id') : null) : null;
                 if (isset($matched['error'])) {
@@ -1296,7 +1305,7 @@ class GateinoutController extends Controller
                         ->pluck('ref_no')
                         ->map(static fn ($refNo) => (string) $refNo)
                         ->all();
-                    $booking = app(BookingSystemService::class)->findEarliestVerifiedBookingByPlate($plateNo, $usedRefNos, $bookingDependent);
+                    $booking = app(BookingSystemService::class)->findEarliestVerifiedBookingByPlate($plateNo, $usedRefNos, $bookingDependent && $this->bookingTimeSlotRuleEnabled('OUT'));
                 }
 
                 $matched = $booking && $bookingDependent ? $this->bookingReferenceValues($booking, $request->filled('booking_match_client_id') ? (int) $request->input('booking_match_client_id') : null) : null;
