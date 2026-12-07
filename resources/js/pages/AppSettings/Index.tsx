@@ -82,6 +82,9 @@ interface AppSettingsProps {
         prein_hauler_exceptions: string;
         prein_scraping_client_ids: number[];
         booking_scraping_enabled: boolean;
+        booking_time_slot_rule_enabled: boolean;
+        prein_booking_time_slot_rule_enabled: boolean;
+        preout_booking_time_slot_rule_enabled: boolean;
         prein_booking_dependent: boolean;
         preout_booking_dependent: boolean;
         booking_system_url: string;
@@ -184,6 +187,10 @@ export default function AppSettings({ settings, clients }: AppSettingsProps) {
     const [bookingScrapingEnabled, setBookingScrapingEnabled] = useState(
         settings.booking_scraping_enabled,
     );
+    const [preInBookingTimeSlotRuleEnabled, setPreInBookingTimeSlotRuleEnabled] =
+        useState(settings.prein_booking_time_slot_rule_enabled);
+    const [preOutBookingTimeSlotRuleEnabled, setPreOutBookingTimeSlotRuleEnabled] =
+        useState(settings.preout_booking_time_slot_rule_enabled);
     const [preInBookingDependent, setPreInBookingDependent] = useState(
         settings.prein_booking_dependent,
     );
@@ -374,6 +381,8 @@ export default function AppSettings({ settings, clients }: AppSettingsProps) {
             const response = await axios.put('/app-settings', {
                 section: 'queue',
                 booking_scraping_enabled: bookingScrapingEnabled,
+                prein_booking_time_slot_rule_enabled: preInBookingTimeSlotRuleEnabled,
+                preout_booking_time_slot_rule_enabled: preOutBookingTimeSlotRuleEnabled,
                 prein_booking_dependent: preInBookingDependent,
                 preout_booking_dependent: preOutBookingDependent,
                 preout_hauler_exceptions: preoutHaulerExceptions,
@@ -723,6 +732,36 @@ export default function AppSettings({ settings, clients }: AppSettingsProps) {
                             >
                                 {bookingScrapingEnabled ? 'ON' : 'OFF'}
                             </ModernButton>
+                        </div>
+                        <div className="mt-4 grid max-w-4xl gap-4 md:grid-cols-2">
+                            {[
+                                {
+                                    label: 'PRE-IN BOOKING TIME SLOT RULE',
+                                    enabled: preInBookingTimeSlotRuleEnabled,
+                                    setEnabled: setPreInBookingTimeSlotRuleEnabled,
+                                },
+                                {
+                                    label: 'PRE-OUT BOOKING TIME SLOT RULE',
+                                    enabled: preOutBookingTimeSlotRuleEnabled,
+                                    setEnabled: setPreOutBookingTimeSlotRuleEnabled,
+                                },
+                            ].map((rule) => (
+                                <div key={rule.label} className="flex items-center justify-between rounded-lg border border-gray-200 p-4">
+                                    <div>
+                                        <p className="font-semibold text-gray-900">{rule.label}</p>
+                                        <p className="mt-1 text-xs text-gray-500">1 hour before and 2 hours after.</p>
+                                    </div>
+                                    <ModernButton
+                                        type="button"
+                                        variant={rule.enabled ? 'primary' : 'secondary'}
+                                        size="sm"
+                                        icon={rule.enabled ? <ToggleRight className="h-5 w-5" /> : <ToggleLeft className="h-5 w-5" />}
+                                        onClick={() => rule.setEnabled((enabled) => !enabled)}
+                                    >
+                                        {rule.enabled ? 'ON' : 'OFF'}
+                                    </ModernButton>
+                                </div>
+                            ))}
                         </div>
                         <div className="mt-4 grid max-w-4xl gap-4 md:grid-cols-2">
                             <div className="flex items-center justify-between rounded-lg border border-gray-200 p-4">
