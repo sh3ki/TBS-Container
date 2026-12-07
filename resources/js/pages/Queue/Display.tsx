@@ -2033,12 +2033,12 @@ export default function QueueDisplay({
                     aria-labelledby="queue-rules-title"
                 >
                     <div
-                        className="w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl"
+                        className="max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl"
                         style={{ color: '#202a35' }}
                     >
-                        <div className="bg-[#3E9AF4] px-4 py-5 text-white sm:px-8">
+                        <div className="bg-[#3E9AF4] px-4 py-3 text-white sm:px-8 sm:py-5">
                             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white p-1 shadow-sm sm:h-14 sm:w-14">
+                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-1 shadow-sm sm:h-14 sm:w-14">
                                     <img
                                         src="/apple-touch-icon.png"
                                         alt="TBS logo"
@@ -2048,7 +2048,7 @@ export default function QueueDisplay({
                                 <div className="min-w-0">
                                     <h2
                                         id="queue-rules-title"
-                                        className="text-xl font-black tracking-normal whitespace-nowrap sm:text-2xl sm:tracking-wide"
+                                        className="text-lg font-black tracking-normal whitespace-nowrap sm:text-2xl sm:tracking-wide"
                                     >
                                         {advisoryLanguage === 'en'
                                             ? 'RULES AND GUIDELINES'
@@ -2073,7 +2073,7 @@ export default function QueueDisplay({
                                     setRulesCanAcknowledge(true);
                                 }
                             }}
-                            className="max-h-[65vh] overflow-y-auto px-6 py-6 sm:px-8"
+                            className="max-h-[calc(100dvh-13rem)] overflow-y-auto px-5 py-4 sm:max-h-[65vh] sm:px-8 sm:py-6"
                         >
                             <div className="text-justify">
                                 {advisoryLanguage === 'en' ? (
