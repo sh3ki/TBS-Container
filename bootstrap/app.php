@@ -31,6 +31,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'page.access' => EnsurePageAccess::class,
+            'sftp.portal' => \App\Http\Middleware\SftpPortalAuth::class,
         ]);
 
         $middleware->web(append: [
