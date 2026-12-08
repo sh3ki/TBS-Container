@@ -10,8 +10,8 @@ class EdiProfileDirection extends Model
     protected $primaryKey = 'direction_id';
 
     protected $fillable = [
-        'profile_id', 'direction', 'file_type', 'sample_filename', 'sample_content',
-        'mapping_suggestions', 'mappings', 'structure_analysis',
+        'profile_id', 'direction', 'file_type', 'filename_pattern', 'sample_filename', 'sample_content',
+        'template_text', 'interchange_counter_prefix', 'message_counter_prefix', 'counter_padding', 'mapping_suggestions', 'mappings', 'structure_analysis',
     ];
 
     protected function casts(): array
@@ -20,6 +20,7 @@ class EdiProfileDirection extends Model
             'mapping_suggestions' => 'array',
             'mappings' => 'array',
             'structure_analysis' => 'array',
+            'counter_padding' => 'integer',
         ];
     }
 }
