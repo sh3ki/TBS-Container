@@ -13,7 +13,8 @@ class SftpPortalAuth
         $lastActivity = (int) $request->session()->get('sftp_portal_last_activity', 0);
         if (! $userId || ($lastActivity && now()->timestamp - $lastActivity >= 600)) {
             $request->session()->forget(['sftp_portal_user_id', 'sftp_portal_last_activity']);
-            return redirect()->route('sftp.login')->withErrors(['username' => 'Your browser SFTP session expired.']);
+            $route = str_starts_with(strtolower($request->getHost()), 'sftp.') ? 'sftp.subdomain.login' : 'sftp.login';
+            return redirect()->route($route)->withErrors(['username' => 'Your browser SFTP session expired.']);
         }
         $request->session()->put('sftp_portal_last_activity', now()->timestamp);
         return $next($request);
