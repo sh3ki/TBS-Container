@@ -35,7 +35,7 @@ class EdiProfileDispatchService
     public function retry(EdiDeliveryLog $log): array
     {
         $profile = EdiProfile::findOrFail($log->profile_id);
-        if ((int) $profile->client_id === 67 && in_array($log->direction, ['IN', 'OUT'], true) && $log->artifact_path && Storage::disk('local')->exists($log->artifact_path)) {
+        if ($log->artifact_path && Storage::disk('local')->exists($log->artifact_path)) {
             $payload = Storage::disk('local')->get($log->artifact_path);
             $log->update(['status' => 'sending', 'attempts' => $log->attempts + 1, 'next_retry_at' => null]);
             try {
@@ -74,9 +74,6 @@ class EdiProfileDispatchService
      */
     public function generatePreview(EdiProfile $profile, string $directionCode, string $fileType, ?int $userId = null, array $filters = []): array
     {
-        if ((int) $profile->client_id === 67 && in_array($directionCode, ['IN', 'OUT'], true)) {
-            return $this->generateMscDirection($profile, $directionCode, $fileType, $userId, $filters);
-        }
         $direction = $profile->directions()->where('direction', $directionCode)->firstOrFail();
         $now = Carbon::now($profile->timezone ?: 'Asia/Manila');
         $this->claimEligibleTransactions($profile, $direction, $now, $filters, true, true);
@@ -102,6 +99,8 @@ class EdiProfileDispatchService
 
         if ($transactions->isEmpty()) return [];
 
+        $this->hydrateDynamicCounters($profile, $direction, $transactions, $now);
+
         // A preview always uses the currently saved profile mapping/template,
         // even when the inventory row already has a sent transaction snapshot.
         $transactions->each(function (EdiTransaction $transaction) use ($direction, $fileType, $profile) {
@@ -115,7 +114,7 @@ class EdiProfileDispatchService
         });
 
         [$payload, $warnings] = $this->render($direction, $transactions);
-        $filename = $this->filename($profile, $directionCode, $fileType, $now);
+        $filename = $this->filename($profile, $direction, $directionCode, $fileType, $now);
         $path = 'edi/previews/'.$now->format('Y/m/d').'/'.$filename;
         Storage::disk('local')->put($path, $payload);
         $log = EdiDeliveryLog::create([
@@ -137,9 +136,6 @@ class EdiProfileDispatchService
 
     private function dispatchDirection(EdiProfile $profile, EdiProfileDirection $direction, string $trigger, ?int $userId, Carbon $now, array $filters = []): ?array
     {
-        if ((int) $profile->client_id === 67 && in_array($direction->direction, ['IN', 'OUT'], true)) {
-            return $this->dispatchMscDirection($profile, $direction->direction, $userId, $now, $filters);
-        }
         $this->claimEligibleTransactions($profile, $direction, $now);
         $transactions = EdiTransaction::query()
             ->where('profile_id', $profile->profile_id)
@@ -174,7 +170,7 @@ class EdiProfileDispatchService
     private function dispatchBatch(EdiProfile $profile, EdiProfileDirection $direction, $transactions, ?int $userId, Carbon $now): array
     {
         $fileType = (string) data_get($transactions->first()->snapshot, '_edi_file_type', $direction->file_type);
-        $filename = $this->filename($profile, $direction->direction, $fileType, $now);
+        $filename = $this->filename($profile, $direction, $direction->direction, $fileType, $now);
         $log = EdiDeliveryLog::create([
             'profile_id' => $profile->profile_id,
             'direction' => $direction->direction,
@@ -188,6 +184,7 @@ class EdiProfileDispatchService
         $transactions->each(fn ($transaction) => $transaction->update(['status' => 'generating']));
 
         try {
+            $this->hydrateDynamicCounters($profile, $direction, $transactions, $now);
             [$payload, $warnings] = $this->render($direction, $transactions);
             $path = 'edi/' . $now->format('Y/m/d') . '/' . $filename;
             Storage::disk('local')->put($path, $payload);
@@ -218,6 +215,50 @@ class EdiProfileDispatchService
             $profile->update(['last_error' => $exception->getMessage()]);
             throw $exception;
         }
+    }
+
+    private function hydrateDynamicCounters(EdiProfile $profile, EdiProfileDirection $direction, $transactions, Carbon $now): void
+    {
+        if ($transactions->isEmpty() || ! str_contains((string) $direction->template_text, '{{counter:')) return;
+        $clientId = (int) $profile->client_id;
+        if ($clientId < 1) return;
+
+        $references = DB::transaction(function () use ($clientId, $direction, $transactions): array {
+            $counter = DB::table('edi_interchange_counters')->where('client_id', $clientId)->lockForUpdate()->first();
+            $next = $counter ? (int) $counter->next_number : 1;
+            $increment = 1 + $transactions->count();
+            if ($counter) {
+                DB::table('edi_interchange_counters')->where('id', $counter->id)->update([
+                    'next_number' => $next + $increment,
+                    'updated_at' => now(),
+                ]);
+            } else {
+                DB::table('edi_interchange_counters')->insert([
+                    'client_id' => $clientId,
+                    'direction' => 'IN',
+                    'next_number' => $next + $increment,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+            $padding = max(1, (int) ($direction->counter_padding ?: 4));
+            $interchange = (string) ($direction->interchange_counter_prefix ?: 'REF').str_pad((string) $next, $padding, '0', STR_PAD_LEFT);
+            $messageStart = $next + 1;
+            $messages = collect(range($messageStart, $messageStart + $transactions->count() - 1))
+                ->map(fn (int $number) => (string) ($direction->message_counter_prefix ?: 'MSG').str_pad((string) $number, $padding, '0', STR_PAD_LEFT))
+                ->all();
+            return [$interchange, $messages];
+        });
+
+        [$interchange, $messages] = $references;
+        $transactions->values()->each(function (EdiTransaction $transaction, int $index) use ($interchange, $messages, $now, $profile, $direction): void {
+            $transaction->setAttribute('snapshot', array_merge((array) $transaction->snapshot, [
+                '_edi_interchange_reference' => $interchange,
+                '_edi_message_reference' => $messages[$index] ?? ($direction->message_counter_prefix ?: 'MSG').'0001',
+                '_edi_line_ending' => $profile->line_ending,
+                '_edi_now_yymmdd_hi' => $now->format('ymd:Hi'),
+            ]));
+        });
     }
 
     private function dispatchMscDirection(EdiProfile $profile, string $direction, ?int $userId, Carbon $now, array $filters = []): ?array
@@ -264,7 +305,10 @@ class EdiProfileDispatchService
     {
         $timezone = $profile->timezone ?: 'Asia/Manila';
         $now = Carbon::now($timezone);
-        $transactions = $this->claimMscTransactions($profile, $direction, $now, $filters + ['sent_mode' => 'unsent']);
+        $transactions = $this->claimMscTransactions($profile, $direction, $now, $filters + [
+            'sent_mode' => 'unsent',
+            'ignore_baseline' => true,
+        ]);
         if ($transactions->isEmpty()) return [];
 
         return $this->createMscArtifact($profile, $direction, $transactions, $fileType, $userId, false, $now, true);
@@ -290,7 +334,10 @@ class EdiProfileDispatchService
         if (! $endAt && ! empty($filters['end_time'])) {
             $endAt = $now->copy()->setTimeFromTimeString($filters['end_time']);
         }
-        $startAt = $startAt ? Carbon::parse($startAt, 'Asia/Manila')->max($enabledAt) : $enabledAt;
+        $ignoreBaseline = (bool) ($filters['ignore_baseline'] ?? false);
+        $startAt = $startAt
+            ? Carbon::parse($startAt, 'Asia/Manila')->max($ignoreBaseline ? Carbon::create(1970, 1, 1, 0, 0, 0, 'Asia/Manila') : $enabledAt)
+            : ($ignoreBaseline ? Carbon::create(1970, 1, 1, 0, 0, 0, 'Asia/Manila') : $enabledAt);
         $endAt = $endAt ? Carbon::parse($endAt, 'Asia/Manila') : null;
 
         // Do not qualify these columns with an alias. This application uses
@@ -367,8 +414,22 @@ class EdiProfileDispatchService
             return ['REF'.str_pad((string) $next, 4, '0', STR_PAD_LEFT), collect(range($next + 1, $next + $transactions->count()))->map(fn ($number) => 'MSC'.str_pad((string) $number, 4, '0', STR_PAD_LEFT))->all()];
         });
         [$reference, $messageReferences] = $references;
-        $filename = 'MSC'.($direction === 'IN' ? 'GIE' : 'GOE').$now->format('YmdHis').'.'.strtolower($fileType);
-        $payload = $this->renderMsc($direction, $transactions, $reference, $messageReferences, $profile, $now);
+        $directionDefinition = $profile->directions()->where('direction', $direction)->first();
+        $filename = $this->filename($profile, $directionDefinition, $direction, $fileType, $now);
+        $transactions->each(function (EdiTransaction $transaction) use ($reference, $messageReferences, $profile, $directionDefinition, $now): void {
+            $transaction->setAttribute('snapshot', array_merge((array) $transaction->snapshot, [
+                '_edi_interchange_reference' => $reference,
+                '_edi_message_reference' => $messageReferences[0] ?? 'MSC0001',
+                '_edi_template_text' => $directionDefinition?->template_text,
+                '_edi_line_ending' => $profile->line_ending,
+                '_edi_now_yymmdd_hi' => $now->format('ymd:Hi'),
+            ]));
+        });
+        if ($directionDefinition?->template_text) {
+            [$payload, $warnings] = $this->render($directionDefinition, $transactions);
+        } else {
+            throw new RuntimeException('A dynamic template is required for '.$direction.' EDI generation.');
+        }
         $path = 'edi/'.$now->format('Y/m/d').'/'.$filename;
         Storage::disk('local')->put($path, $payload);
         $log = EdiDeliveryLog::create([
@@ -404,34 +465,6 @@ class EdiProfileDispatchService
             ]));
             throw $exception;
         }
-    }
-
-    private function renderMsc(string $direction, $transactions, string $reference, array $messageReferences, EdiProfile $profile, Carbon $now): string
-    {
-        $eol = ($profile->line_ending ?: 'LF') === 'CRLF' ? "\r\n" : "\n";
-        $segments = ['UNB+UNOA:2+FJPPHMNL+MSC+'.$now->format('ymd:Hi').'+'.$reference];
-        foreach ($transactions->values() as $index => $transaction) {
-            $s = (array) $transaction->snapshot;
-            $message = $messageReferences[$index];
-            $load = ((int) ($s['load_type'] ?? 0)) === 1 ? '4' : (((int) ($s['load_type'] ?? 0)) === 2 ? '5' : '');
-            $date = $s['date_added'] ?? '';
-            try { $date = Carbon::parse((string) $date, 'Asia/Manila')->format('YmdHi'); } catch (\Throwable) {}
-            $segments = array_merge($segments, $direction === 'OUT' ? [
-                'UNH+'.$message.'+CODECO:D:95B:UN:ITG13', 'BGM+36+'.$message.'+9', 'NAD+CF+MSC:160:166',
-                'EQD+CN+'.($s['container_no'] ?? '').'+'.($s['iso_code'] ?? '').':102:5++2+'.$load,
-                'RFF+BN:'.($s['booking'] ?? ''), 'TMD+3', 'DTM+7:'.$date.':203', 'LOC+165+PHMNL:139:6+MNL10:BER:ZZZ',
-                'SEL+'.($s['seal_no'] ?? '').'+SH', 'TDT+20++1++'.($s['plate_no'] ?? '').':172+++'.($s['hauler'] ?? ''),
-                'CNT+12:1', 'UNT+13+'.$message,
-            ] : [
-                'UNH+'.$message.'+CODECO:D:95B:UN:ITG13', 'BGM+34+'.$message.'+9', 'NAD+CF+MSC:160:166',
-                'EQD+CN+'.($s['container_no'] ?? '').'+'.($s['iso_code'] ?? '').':102:5++3+'.$load,
-                'DTM+7:'.$date.':203', 'LOC+165+PHMNL:139:6+MNL10:BER:ZZZ',
-                'TDT+20++1++'.($s['plate_no'] ?? '').'+++'.($s['hauler'] ?? '').'::ZZZ',
-                'IMD+B+38+'.($s['class'] ?? '').':ZZZ:ZZZ', 'FTX+QQD+'.($s['class'] ?? ''), 'CNT+16:1', 'UNT+10+'.$message,
-            ]);
-        }
-        $segments[] = 'UNZ+'.$transactions->count().'+'.$reference;
-        return implode("'".$eol, $segments)."'".$eol;
     }
 
     private function claimEligibleTransactions(EdiProfile $profile, EdiProfileDirection $direction, Carbon $now, array $filters = [], bool $includeSent = false, bool $ignoreBaseline = false): void
@@ -475,6 +508,8 @@ class EdiProfileDispatchService
                 ['profile_id' => $profile->profile_id, 'direction' => $direction->direction, 'inventory_id' => $record->i_id],
                 ['profile_version' => $profile->profile_version, 'status' => 'pending', 'eligible_at' => $now, 'snapshot' => array_merge((array) $record, [
                     '_edi_template' => $direction->sample_content,
+                    '_edi_template_text' => $direction->template_text,
+                    '_edi_line_ending' => $profile->line_ending,
                     '_edi_mappings' => $direction->mappings ?: [],
                     '_edi_fields' => $enabledFields,
                     '_edi_file_type' => $direction->file_type,
@@ -489,6 +524,10 @@ class EdiProfileDispatchService
         $warnings = [];
         $transactions = collect($transactions);
         if ($transactions->isEmpty()) return ['', []];
+
+        if (trim((string) $direction->template_text) !== '') {
+            return $this->renderDynamicTemplate($direction, $transactions, $warnings);
+        }
 
         $first = $transactions->first();
         $analysis = (array) data_get($first->snapshot, '_edi_structure_analysis', $direction->structure_analysis ?: []);
@@ -594,6 +633,99 @@ class EdiProfileDispatchService
         return [implode($lineEnding, $messages) . $lineEnding, array_values(array_unique($warnings))];
     }
 
+    private function renderDynamicTemplate(EdiProfileDirection $direction, $transactions, array &$warnings): array
+    {
+        $template = (string) $direction->template_text;
+        $lineEnding = $this->profileLineEnding($transactions->first());
+        $segments = array_values(array_filter(array_map(
+            fn (string $line) => trim($line, "\r\n \t"),
+            preg_split('/\r\n|\n|\r/', $template)
+        ), fn (string $line) => $line !== ''));
+        $start = array_search('[[EACH_TRANSACTION]]', $segments, true);
+        $end = array_search('[[END_TRANSACTION]]', $segments, true);
+        if ($start === false || $end === false || $end <= $start) {
+            throw new RuntimeException('The dynamic EDI template must contain EACH_TRANSACTION and END_TRANSACTION markers.');
+        }
+
+        $header = array_slice($segments, 0, $start);
+        $transactionTemplate = array_slice($segments, $start + 1, $end - $start - 1);
+        $trailer = array_slice($segments, $end + 1);
+        $firstSnapshot = (array) $transactions->first()->snapshot;
+        $interchange = (string) data_get($firstSnapshot, '_edi_interchange_reference', 'REF0001');
+        $messageBase = (string) data_get($firstSnapshot, '_edi_message_reference', 'MSC0001');
+        $rendered = [];
+        foreach ($transactions->values() as $index => $transaction) {
+            $snapshot = (array) $transaction->snapshot;
+            $context = [
+                'interchange' => $interchange,
+                'message' => $this->incrementReference($messageBase, (int) $index),
+                'transaction_count' => (string) $transactions->count(),
+            ];
+            $rendered[] = implode("'".$lineEnding, array_map(
+                fn (string $segment) => $this->replaceDynamicTokens($segment, $snapshot, $context, $transaction, $warnings),
+                $transactionTemplate
+            ));
+        }
+        $all = array_merge(
+            array_map(fn (string $segment) => $this->replaceDynamicTokens($segment, $firstSnapshot, [
+                'interchange' => $interchange,
+                'message' => $messageBase,
+                'transaction_count' => (string) $transactions->count(),
+            ], $transactions->first(), $warnings), $header),
+            $rendered,
+            array_map(fn (string $segment) => $this->replaceDynamicTokens($segment, $firstSnapshot, [
+                'interchange' => $interchange,
+                'message' => $messageBase,
+                'transaction_count' => (string) $transactions->count(),
+            ], $transactions->first(), $warnings), $trailer)
+        );
+        return [implode("'".$lineEnding, $all)."'".$lineEnding, array_values(array_unique($warnings))];
+    }
+
+    private function replaceDynamicTokens(string $text, array $snapshot, array $context, $transaction, array &$warnings): string
+    {
+        return preg_replace_callback('/\{\{(field|value|counter|equation):([^}]+)\}\}/', function (array $match) use ($snapshot, $context, $transaction, &$warnings): string {
+            $type = $match[1];
+            $expression = trim($match[2]);
+            if ($type === 'counter') return (string) ($context[$expression] ?? '');
+            if ($type === 'equation') return $this->evaluateTemplateEquation($expression, $context);
+            if ($type === 'value') {
+                if ($expression === 'now_yymmdd_hi') return (string) data_get($snapshot, '_edi_now_yymmdd_hi', now('Asia/Manila')->format('ymd:Hi'));
+                [$valueKey, $valueFormat] = array_pad(explode(':', $expression, 2), 2, null);
+                if ($valueKey === 'now') return now('Asia/Manila')->format($valueFormat ?: 'ymd:Hi');
+                if ($valueKey === 'load_code') {
+                    $load = (int) data_get($snapshot, 'load_type', 0);
+                    return $load === 1 ? '4' : ($load === 2 ? '5' : '');
+                }
+                return (string) data_get($snapshot, $valueKey, '');
+            }
+            [$source, $format] = array_pad(explode(':', $expression, 2), 2, null);
+            $value = data_get($snapshot, $source, '');
+            if (($value === '' || $value === null) && $source !== 'remarks') {
+                $warnings[] = 'Transaction '.$transaction->transaction_id.': '.$source.' is blank; dynamic template value left blank.';
+            }
+            if ($format && $value !== '') {
+                try { $value = Carbon::parse((string) $value, 'Asia/Manila')->format($format); } catch (\Throwable) {}
+            }
+            return str_replace(["\r", "\n"], ' ', (string) $value);
+        }, $text) ?? $text;
+    }
+
+    private function evaluateTemplateEquation(string $expression, array $context): string
+    {
+        if (! preg_match('/^([a-z_]+)\s*([+-])\s*(\d+)$/i', $expression, $matches)) {
+            return (string) ($context[$expression] ?? '');
+        }
+        $base = (int) preg_replace('/\D+/', '', (string) ($context[strtolower($matches[1])] ?? 0));
+        $result = $matches[2] === '+' ? $base + (int) $matches[3] : $base - (int) $matches[3];
+        return (string) $result;
+    }
+
+    private function profileLineEnding($transaction): string
+    {
+        return (data_get($transaction->snapshot, '_edi_line_ending', 'LF') === 'CRLF') ? "\r\n" : "\n";
+    }
+
     private function formatMappedValue(string $source, mixed $value, array $analysis): string
     {
         if ($source !== 'date_added' || $value === '' || $value === null) return (string) $value;
@@ -664,19 +796,29 @@ class EdiProfileDispatchService
         ];
     }
 
-    private function filename(EdiProfile $profile, string $direction, string $fileType, Carbon $now): string
+    private function filename(EdiProfile $profile, ?EdiProfileDirection $directionDefinition, string $direction, string $fileType, Carbon $now): string
     {
         $clientCode = strtoupper((string) optional($profile->client)->client_code);
         if ($clientCode === '') $clientCode = strtoupper((string) ($profile->legacy_key ?: 'CLIENT'));
-        // Client codes are normalized so the direction marker is immediately
-        // adjacent: CLIENTCODEGIE... or CLIENTCODEGOE....
         $clientCode = (string) preg_replace('/\s+/', '', $clientCode);
-        return $clientCode . ($direction === 'IN' ? 'GIE' : 'GOE') . $now->format('YmdHis') . '.' . strtolower($fileType);
+        $directionCode = $direction === 'IN' ? 'GIE' : 'GOE';
+        $pattern = trim((string) ($directionDefinition?->filename_pattern ?: '{client}{direction}{datetime}.{file_type}'));
+        $filename = strtr($pattern, [
+            '{client}' => $clientCode,
+            '{client_code}' => $clientCode,
+            '{direction}' => $directionCode,
+            '{datetime}' => $now->format('YmdHis'),
+            '{file_type}' => strtolower($fileType),
+            '{profile}' => (string) ($profile->legacy_key ?: $profile->profile_name),
+        ]);
+        $filename = basename((string) $filename);
+        $filename = preg_replace('/[^A-Za-z0-9._-]+/', '_', $filename) ?: ($clientCode.$directionCode.$now->format('YmdHis').'.'.strtolower($fileType));
+        return $filename;
     }
 
     private function directionsFor(EdiProfile $profile)
     {
-        if ((int) $profile->client_id === 67) {
+        if ((int) $profile->client_id === 67 && $profile->directions->isEmpty()) {
             return collect(in_array($profile->direction_mode, ['IN', 'BOTH'], true) ? [new EdiProfileDirection(['direction' => 'IN', 'file_type' => 'EDI'])] : [])
                 ->merge(in_array($profile->direction_mode, ['OUT', 'BOTH'], true) ? [new EdiProfileDirection(['direction' => 'OUT', 'file_type' => 'EDI'])] : []);
         }
