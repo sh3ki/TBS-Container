@@ -363,20 +363,12 @@ class GateinoutController extends Controller
         $entry = DB::transaction(function () use ($validated) {
             $entry = DB::table('queue_entries')
                 ->where('id', $validated['id'])
-            ->whereIn('status', ['waiting', 'calling', 'arrived', 'floating'])
+                ->where('status', 'arrived')
                 ->whereNull('completed_at')
                 ->lockForUpdate()
                 ->first();
             abort_unless($entry, 404, 'Queue entry not found.');
-
-            $activeManual = DB::table('queue_entries')
-                ->whereNotNull('manual_reason')
-                ->whereIn('status', ['waiting', 'calling', 'floating'])
-                ->whereNull('completed_at')
-                ->where('id', '<>', $entry->id)
-                ->lockForUpdate()
-                ->exists();
-            abort_unless(!$activeManual, 409, 'Another manual plate capture is already waiting for the Guard app.');
+            abort_unless(is_null($entry->manual_reason), 409, 'Manual capture already requested for this queue entry.');
 
             DB::table('queue_entries')->where('id', $entry->id)->update([
                 'manual_reason' => trim($validated['reason']),
