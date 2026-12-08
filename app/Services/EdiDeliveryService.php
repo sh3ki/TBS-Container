@@ -3,8 +3,10 @@
 namespace App\Services;
 
 use App\Models\EdiProfile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
@@ -187,12 +189,59 @@ class EdiDeliveryService
             throw new RuntimeException('EDI email destination address is not configured.');
         }
 
-        \Illuminate\Support\Facades\Mail::raw((string) ($config['content'] ?? '').$payload.(string) ($config['signature'] ?? ''), function ($message) use ($config, $to, $filename) {
+        $appSettings = DB::table('app_settings')->where('setting_id', 1)->first([
+            'smtp_host', 'smtp_port', 'smtp_encryption', 'smtp_username', 'smtp_password',
+            'smtp_from_email', 'smtp_from_name',
+        ]);
+        $decrypt = static function (?string $value): string {
+            if (! $value) return '';
+            try {
+                return (string) decrypt($value);
+            } catch (\Throwable) {
+                return '';
+            }
+        };
+
+        $profileSenderEmail = trim((string) ($config['sender_email'] ?? ''));
+        $senderEmail = $profileSenderEmail !== ''
+            ? $profileSenderEmail
+            : trim((string) ($appSettings?->smtp_from_email ?? config('mail.from.address', '')));
+        $senderName = (string) ($config['sender_name'] ?? $appSettings?->smtp_from_name ?? config('mail.from.name', ''));
+        $profilePassword = trim((string) ($credentials['sender_password'] ?? ''));
+        $appPassword = $decrypt($appSettings?->smtp_password);
+        $smtpConfig = is_array(config('mail.mailers.smtp')) ? config('mail.mailers.smtp') : [];
+        $smtpHost = trim((string) ($appSettings?->smtp_host ?? '')) ?: (string) ($smtpConfig['host'] ?? '');
+        $smtpPort = (int) ($appSettings?->smtp_port ?: ($smtpConfig['port'] ?? 587));
+        $smtpUsername = $profilePassword !== ''
+            ? ($profileSenderEmail ?: $senderEmail)
+            : trim((string) ($appSettings?->smtp_username ?? ''));
+        $smtpPassword = $profilePassword !== '' ? $profilePassword : $appPassword;
+        $encryption = (string) ($appSettings?->smtp_encryption ?? '');
+        $scheme = in_array($encryption, ['ssl', 'smtps'], true) ? 'smtps' : ($encryption === 'tls' ? 'tls' : null);
+
+        if ($smtpHost === '') {
+            throw new RuntimeException('SMTP host is not configured. Set it in App Settings > SMTP.');
+        }
+        if ($senderEmail === '') {
+            throw new RuntimeException('Sender email is not configured in the EDI profile or App Settings > SMTP.');
+        }
+
+        $mailer = Mail::build([
+            'transport' => 'smtp',
+            'host' => $smtpHost,
+            'port' => $smtpPort,
+            'scheme' => $scheme,
+            'username' => $smtpUsername ?: null,
+            'password' => $smtpPassword ?: null,
+            'timeout' => 30,
+            'from' => ['address' => $senderEmail, 'name' => $senderName],
+        ]);
+        $mailer->raw((string) ($config['content'] ?? '').$payload.(string) ($config['signature'] ?? ''), function ($message) use ($config, $to, $filename, $payload, $senderEmail, $senderName) {
             $message->to(array_filter(array_map('trim', preg_split('/[,;]+/', $to))))
                 ->subject((string) ($config['subject'] ?? 'EDI Inventory Export'))
+                ->from($senderEmail, $senderName)
                 ->attachData($payload, $filename, ['mime' => 'text/plain']);
             if (! empty($config['cc_emails'])) $message->cc(array_filter(array_map('trim', preg_split('/[,;]+/', (string) $config['cc_emails']))));
-            if (! empty($config['sender_email'])) $message->from($config['sender_email'], (string) ($config['sender_name'] ?? ''));
         });
 
         return ['destination' => 'email', 'message' => 'EDI file sent by email.'];
