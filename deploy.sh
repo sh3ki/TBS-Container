@@ -5,6 +5,9 @@ echo "🚀 Starting deployment..."
 
 APP_DIR="/var/www/tbscontainermnl"
 ENV_FILE="$APP_DIR/.env"
+SFTP_ROOT="$APP_DIR/sftp/edi"
+LEGACY_SFTP_ROOT="$APP_DIR/sftp"
+SFTP_GROUP="edi-transfer"
 
 set_kv() {
 	local key="$1"
@@ -36,6 +39,8 @@ set_kv "VITE_APP_NAME" '"TBS System"'
 set_kv "APP_URL" "https://tbscontainermnl.com"
 set_kv "SESSION_DOMAIN" ".tbscontainermnl.com"
 set_kv "SESSION_SECURE_COOKIE" "true"
+set_kv "EDI_SFTP_ROOT" "$SFTP_ROOT"
+set_kv "EDI_SFTP_GROUP" "$SFTP_GROUP"
 
 # Pull latest changes
 echo "📥 Pulling latest changes from GitHub..."
@@ -81,6 +86,51 @@ touch "$APP_DIR/storage/app/ssh/known_hosts"
 chown -R www-data:www-data "$APP_DIR/storage/app/ssh"
 chmod 750 "$APP_DIR/storage/app/ssh"
 chmod 640 "$APP_DIR/storage/app/ssh/known_hosts"
+
+# Configure the restricted inbound EDI SFTP service. The client folders are
+# chroot roots and must remain root-owned. Laravel writes directly into each
+# client folder through a narrowly scoped ACL; there is no outbound folder.
+echo "🔐 Configuring EDI SFTP server..."
+getent group "$SFTP_GROUP" >/dev/null || groupadd --system "$SFTP_GROUP"
+command -v setfacl >/dev/null 2>&1 || apt-get install -y acl
+mkdir -p "$SFTP_ROOT"
+chown root:root "$SFTP_ROOT"
+chmod 755 "$SFTP_ROOT"
+
+# Migrate the previous /sftp/{client}/outbound layout into the new canonical
+# /sftp/edi/{client} layout. Files are moved, but old empty directories remain
+# for safe rollback and are never recursively deleted by deployment.
+if [ -d "$LEGACY_SFTP_ROOT" ]; then
+	find "$LEGACY_SFTP_ROOT" -mindepth 1 -maxdepth 1 -type d ! -name edi -print0 | while IFS= read -r -d '' legacy_client; do
+		client_code="$(basename "$legacy_client")"
+		mkdir -p "$SFTP_ROOT/$client_code"
+		if [ -d "$legacy_client/outbound" ]; then
+			find "$legacy_client/outbound" -mindepth 1 -maxdepth 1 -exec mv -n {} "$SFTP_ROOT/$client_code/" \;
+		fi
+	done
+fi
+
+find "$SFTP_ROOT" -mindepth 1 -maxdepth 1 -type d -exec chown root:root {} \; -exec chmod 755 {} \;
+find "$SFTP_ROOT" -mindepth 1 -maxdepth 1 -type d -exec setfacl -m u:www-data:rwx {} \; -exec setfacl -d -m u:www-data:rwx,g::r-x,o::r-x {} \;
+
+if [ -f "$APP_DIR/deploy/ssh/tbs-edi-sftp.conf" ] && [ ! -f /etc/ssh/sshd_config.d/tbs-edi-sftp.conf ]; then
+	cp "$APP_DIR/deploy/ssh/tbs-edi-sftp.conf" /etc/ssh/sshd_config.d/tbs-edi-sftp.conf
+	chmod 644 /etc/ssh/sshd_config.d/tbs-edi-sftp.conf
+fi
+
+# Allow only the specific account-management commands used by Laravel's SFTP
+# user service. This avoids granting the web process general root access.
+cat > /etc/sudoers.d/tbs-edi-sftp <<'SUDOERS'
+www-data ALL=(root) NOPASSWD: /usr/bin/id, /usr/sbin/useradd, /usr/sbin/usermod, /usr/sbin/userdel, /usr/sbin/chpasswd, /usr/bin/install, /bin/mkdir, /bin/chown, /bin/chmod, /usr/bin/setfacl, /usr/sbin/sshd, /bin/systemctl reload ssh
+SUDOERS
+chmod 440 /etc/sudoers.d/tbs-edi-sftp
+visudo -cf /etc/sudoers.d/tbs-edi-sftp
+sshd -t
+systemctl reload ssh
+
+# Repoint existing Linux SFTP accounts to /sftp/edi/{client_code} and preserve
+# their active/disabled state after the folder migration above.
+php artisan sftp:sync-users
 
 # Ensure temp uploads and container_pics directories exist and are writable
 echo "🗂️  Ensuring image storage directories..."
