@@ -46,6 +46,7 @@ interface EdiDirection {
     direction: 'IN' | 'OUT';
     file_type: 'EDI' | 'TXT';
     filename_pattern?: string;
+    filename_direction_code?: string;
     interchange_counter_prefix?: string;
     message_counter_prefix?: string;
     counter_padding?: number;
@@ -191,8 +192,8 @@ export default function Index() {
     const [mappingSelections, setMappingSelections] = useState<{ IN: Record<string, string>; OUT: Record<string, string> }>({ IN: {}, OUT: {} });
     const [secretsVisible, setSecretsVisible] = useState(false);
     const [templates, setTemplates] = useState({
-        IN: { file_type: 'EDI' as 'EDI' | 'TXT', filename_pattern: '{client}{direction}{datetime}.{file_type}', interchange_counter_prefix: 'REF', message_counter_prefix: 'MSG', counter_padding: 4, template_text: '' },
-        OUT: { file_type: 'EDI' as 'EDI' | 'TXT', filename_pattern: '{client}{direction}{datetime}.{file_type}', interchange_counter_prefix: 'REF', message_counter_prefix: 'MSG', counter_padding: 4, template_text: '' },
+        IN: { file_type: 'EDI' as 'EDI' | 'TXT', filename_pattern: '{client}{direction}{datetime}.{file_type}', filename_direction_code: 'GIE', interchange_counter_prefix: 'REF', message_counter_prefix: 'MSG', counter_padding: 4, template_text: '' },
+        OUT: { file_type: 'EDI' as 'EDI' | 'TXT', filename_pattern: '{client}{direction}{datetime}.{file_type}', filename_direction_code: 'GOE', interchange_counter_prefix: 'REF', message_counter_prefix: 'MSG', counter_padding: 4, template_text: '' },
     });
     const [activeTemplateDirection, setActiveTemplateDirection] = useState<'IN' | 'OUT'>('IN');
     const [generatedOwnSftp, setGeneratedOwnSftp] = useState<{ username: string; password: string; folder: string } | null>(null);
@@ -229,6 +230,7 @@ export default function Index() {
             IN: {
                 file_type: profile.directions?.find((item) => item.direction === 'IN')?.file_type || 'EDI',
                 filename_pattern: profile.directions?.find((item) => item.direction === 'IN')?.filename_pattern || '{client}{direction}{datetime}.{file_type}',
+                filename_direction_code: profile.directions?.find((item) => item.direction === 'IN')?.filename_direction_code || 'GIE',
                 interchange_counter_prefix: profile.directions?.find((item) => item.direction === 'IN')?.interchange_counter_prefix || 'REF',
                 message_counter_prefix: profile.directions?.find((item) => item.direction === 'IN')?.message_counter_prefix || 'MSG',
                 counter_padding: profile.directions?.find((item) => item.direction === 'IN')?.counter_padding || 4,
@@ -237,6 +239,7 @@ export default function Index() {
             OUT: {
                 file_type: profile.directions?.find((item) => item.direction === 'OUT')?.file_type || 'EDI',
                 filename_pattern: profile.directions?.find((item) => item.direction === 'OUT')?.filename_pattern || '{client}{direction}{datetime}.{file_type}',
+                filename_direction_code: profile.directions?.find((item) => item.direction === 'OUT')?.filename_direction_code || 'GOE',
                 interchange_counter_prefix: profile.directions?.find((item) => item.direction === 'OUT')?.interchange_counter_prefix || 'REF',
                 message_counter_prefix: profile.directions?.find((item) => item.direction === 'OUT')?.message_counter_prefix || 'MSG',
                 counter_padding: profile.directions?.find((item) => item.direction === 'OUT')?.counter_padding || 4,
@@ -335,8 +338,8 @@ export default function Index() {
             sender_password: '',
         });
         setTemplates({
-            IN: { file_type: 'EDI', filename_pattern: '{client}{direction}{datetime}.{file_type}', interchange_counter_prefix: 'REF', message_counter_prefix: 'MSG', counter_padding: 4, template_text: '' },
-            OUT: { file_type: 'EDI', filename_pattern: '{client}{direction}{datetime}.{file_type}', interchange_counter_prefix: 'REF', message_counter_prefix: 'MSG', counter_padding: 4, template_text: '' },
+            IN: { file_type: 'EDI', filename_pattern: '{client}{direction}{datetime}.{file_type}', filename_direction_code: 'GIE', interchange_counter_prefix: 'REF', message_counter_prefix: 'MSG', counter_padding: 4, template_text: '' },
+            OUT: { file_type: 'EDI', filename_pattern: '{client}{direction}{datetime}.{file_type}', filename_direction_code: 'GOE', interchange_counter_prefix: 'REF', message_counter_prefix: 'MSG', counter_padding: 4, template_text: '' },
         });
         setGeneratedOwnSftp(null);
         setSecretsVisible(false);
@@ -1397,7 +1400,8 @@ export default function Index() {
                                                     <Input value={templates[direction].filename_pattern || ''} onChange={(event) => setTemplates((state) => ({ ...state, [direction]: { ...state[direction], filename_pattern: event.target.value } }))} placeholder="{client}{direction}{datetime}.{file_type}" className="mt-1 w-full font-mono text-xs" />
                                                     <span className="mt-1 block font-normal text-gray-500">Available: {'{client}'}, {'{direction}'}, {'{datetime}'}, {'{file_type}'}, {'{profile}'}.</span>
                                                 </label>
-                                                <div className="mb-2 grid grid-cols-3 gap-2">
+                                                <div className="mb-2 grid grid-cols-4 gap-2">
+                                                    <label className="text-xs font-semibold text-gray-700">Filename direction<Input value={templates[direction].filename_direction_code || ''} onChange={(event) => setTemplates((state) => ({ ...state, [direction]: { ...state[direction], filename_direction_code: event.target.value } }))} className="mt-1 w-full font-mono text-xs" /></label>
                                                     <label className="text-xs font-semibold text-gray-700">Interchange prefix<Input value={templates[direction].interchange_counter_prefix || ''} onChange={(event) => setTemplates((state) => ({ ...state, [direction]: { ...state[direction], interchange_counter_prefix: event.target.value } }))} className="mt-1 w-full font-mono text-xs" /></label>
                                                     <label className="text-xs font-semibold text-gray-700">Message prefix<Input value={templates[direction].message_counter_prefix || ''} onChange={(event) => setTemplates((state) => ({ ...state, [direction]: { ...state[direction], message_counter_prefix: event.target.value } }))} className="mt-1 w-full font-mono text-xs" /></label>
                                                     <label className="text-xs font-semibold text-gray-700">Counter digits<Input type="number" min={1} max={12} value={templates[direction].counter_padding || 4} onChange={(event) => setTemplates((state) => ({ ...state, [direction]: { ...state[direction], counter_padding: Number(event.target.value) || 4 } }))} className="mt-1 w-full font-mono text-xs" /></label>
