@@ -47,6 +47,12 @@ return [
             'report' => false,
         ],
 
+        'edi_sftp' => [
+            'driver' => 'local',
+            'root' => env('EDI_SFTP_ROOT', base_path('sftp/edi')),
+            'throw' => true,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),
