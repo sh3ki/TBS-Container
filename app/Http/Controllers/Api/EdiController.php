@@ -183,7 +183,7 @@ class EdiController extends Controller
             foreach (($validated['credentials'] ?? []) as $key => $value) {
                 // Empty non-secret fields mean "clear this saved value".
                 // Blank secret fields still mean "keep the encrypted secret".
-                if (($value === null || $value === '') && in_array($key, ['password', 'api_key'], true)) {
+                if (($value === null || $value === '') && in_array($key, ['password', 'api_key', 'sender_password'], true)) {
                     continue;
                 }
                 if ($value === null || $value === '') {
