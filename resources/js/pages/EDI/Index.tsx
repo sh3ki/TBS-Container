@@ -191,6 +191,7 @@ export default function Index() {
     const [sampleAnalyzing, setSampleAnalyzing] = useState<{ IN: boolean; OUT: boolean }>({ IN: false, OUT: false });
     const [mappingSelections, setMappingSelections] = useState<{ IN: Record<string, string>; OUT: Record<string, string> }>({ IN: {}, OUT: {} });
     const [secretsVisible, setSecretsVisible] = useState(false);
+    const [senderPasswordDirty, setSenderPasswordDirty] = useState(false);
     const [templates, setTemplates] = useState({
         IN: { file_type: 'EDI' as 'EDI' | 'TXT', filename_pattern: '{client}{direction}{datetime}.{file_type}', filename_direction_code: 'GIE', interchange_counter_prefix: 'REF', message_counter_prefix: 'MSG', counter_padding: 4, template_text: '' },
         OUT: { file_type: 'EDI' as 'EDI' | 'TXT', filename_pattern: '{client}{direction}{datetime}.{file_type}', filename_direction_code: 'GOE', interchange_counter_prefix: 'REF', message_counter_prefix: 'MSG', counter_padding: 4, template_text: '' },
@@ -304,6 +305,7 @@ export default function Index() {
             api_key: '',
             sender_password: '',
         });
+        setSenderPasswordDirty(false);
         setTemplatesFromProfile(profile);
         setGeneratedOwnSftp(null);
         setSecretsVisible(false);
@@ -351,6 +353,7 @@ export default function Index() {
             api_key: '',
             sender_password: '',
         });
+        setSenderPasswordDirty(false);
         setTemplates({
             IN: { file_type: 'EDI', filename_pattern: '{client}{direction}{datetime}.{file_type}', filename_direction_code: 'GIE', interchange_counter_prefix: 'REF', message_counter_prefix: 'MSG', counter_padding: 4, template_text: '' },
             OUT: { file_type: 'EDI', filename_pattern: '{client}{direction}{datetime}.{file_type}', filename_direction_code: 'GOE', interchange_counter_prefix: 'REF', message_counter_prefix: 'MSG', counter_padding: 4, template_text: '' },
@@ -391,7 +394,8 @@ export default function Index() {
                     // an empty port in the request so the server can remove a
                     // previously saved value such as 22.
                     if (isFileTransfer && (key === 'port' || key === 'username')) return true;
-                    return Boolean(value) && (isAdding || secretsVisible || !['password', 'api_key', 'sender_password'].includes(key));
+                    if (key === 'sender_password') return Boolean(value) && (isAdding || senderPasswordDirty);
+                    return Boolean(value) && (isAdding || secretsVisible || !['password', 'api_key'].includes(key));
                 }),
             );
             const response = isAdding
@@ -430,6 +434,7 @@ export default function Index() {
             );
             setSelected(clone(saved));
             setIsAdding(false);
+            setSenderPasswordDirty(false);
             setEditOpen(ownSftpGenerated);
             if (saved.destination_type === 'email' && saved.profile_id) {
                 void loadSavedCredentials(saved.profile_id);
@@ -456,6 +461,7 @@ export default function Index() {
                 api_key: response.data.data?.api_key || '',
                 sender_password: response.data.data?.sender_password || '',
             }));
+            setSenderPasswordDirty(false);
             setSecretsVisible(true);
         } catch {
             showError('Unable to reveal the saved credentials.');
@@ -1213,7 +1219,7 @@ export default function Index() {
                                         <label className="text-sm font-medium text-gray-700">
                                             Sender password
                                             <div className="relative">
-                                                <Input type={secretsVisible ? 'text' : 'password'} value={credentials.sender_password} onChange={(e) => setCredentials({ ...credentials, sender_password: e.target.value })} placeholder="Leave blank to keep current password" className="mt-1 w-full pr-10" />
+                                                <Input type={secretsVisible ? 'text' : 'password'} value={credentials.sender_password} onChange={(e) => { setSenderPasswordDirty(true); setCredentials({ ...credentials, sender_password: e.target.value }); }} placeholder="Leave blank to keep current password" className="mt-1 w-full pr-10" />
                                                 {selected.destination_type === 'email' ? (
                                                     <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); if (selected.profile_id) { void revealSecrets(); } else { setSecretsVisible((visible) => !visible); } }} className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded p-1 text-gray-500 hover:bg-gray-100 hover:text-gray-800" aria-label={secretsVisible ? 'Hide sender password' : 'Show sender password'}>
                                                         {secretsVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
