@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Http\Request;
 use App\Services\AuditService;
 use Inertia\Inertia;
+use App\Http\Controllers\SftpPortalController;
 
 // Redirect root to login or dashboard
 Route::get('/', function () {
@@ -23,6 +24,18 @@ Route::get('/login', function () {
         'status' => session('status'),
     ]);
 })->name('login');
+
+// Browser-based client SFTP portal. This is separate from the SSH/SFTP service;
+// its browser session expires after ten minutes of inactivity.
+Route::prefix('sftp/edi')->group(function () {
+    Route::get('/login', [SftpPortalController::class, 'login'])->name('sftp.login');
+    Route::post('/login', [SftpPortalController::class, 'authenticate'])->name('sftp.login.submit');
+    Route::post('/logout', [SftpPortalController::class, 'logout'])->name('sftp.logout');
+    Route::middleware('sftp.portal')->group(function () {
+        Route::get('/{clientCode}', [SftpPortalController::class, 'index'])->where('clientCode', '[a-zA-Z0-9_-]+')->name('sftp.portal');
+        Route::get('/{clientCode}/files/{filename}/download', [SftpPortalController::class, 'download'])->where(['clientCode' => '[a-zA-Z0-9_-]+', 'filename' => '[^/]+'])->name('sftp.download');
+    });
+});
 
 // Public live queue display for yard monitors and drivers.
 Route::get('/queue', function () {
@@ -68,6 +81,10 @@ Route::middleware(['auth'])->group(function () {
 
         return Inertia::render('EDI/Index');
     })->name('edi.index');
+
+    Route::get('/edi-logs', function () {
+        return Inertia::render('EDI/Logs');
+    })->middleware('page.access:edi-logs')->name('edi-logs.index');
 
     // Inventory
     Route::get('/inventory', function () {
