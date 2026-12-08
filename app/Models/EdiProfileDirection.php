@@ -10,7 +10,7 @@ class EdiProfileDirection extends Model
     protected $primaryKey = 'direction_id';
 
     protected $fillable = [
-        'profile_id', 'direction', 'file_type', 'filename_pattern', 'sample_filename', 'sample_content',
+        'profile_id', 'direction', 'file_type', 'filename_pattern', 'filename_direction_code', 'sample_filename', 'sample_content',
         'template_text', 'interchange_counter_prefix', 'message_counter_prefix', 'counter_padding', 'mapping_suggestions', 'mappings', 'structure_analysis',
     ];
 
