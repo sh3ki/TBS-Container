@@ -2,11 +2,11 @@
  * Inactivity Monitor
  * 
  * Monitors user activity (mouse movement, keyboard, clicks, navigation)
- * and automatically logs out the user after 30 minutes of inactivity.
+ * and automatically logs out the user after 10 minutes of inactivity.
  */
 
-const INACTIVITY_TIMEOUT = 30 * 60 * 1000; // 30 minutes in milliseconds
-const WARNING_TIMEOUT = 28 * 60 * 1000; // Show warning at 28 minutes
+const INACTIVITY_TIMEOUT = 10 * 60 * 1000; // 10 minutes in milliseconds
+const WARNING_TIMEOUT = 8 * 60 * 1000; // Show warning at 8 minutes
 const CHECK_INTERVAL = 60 * 1000; // Check every 1 minute
 
 let lastActivityTime = Date.now();
@@ -75,7 +75,7 @@ function showInactivityWarning() {
                 <h3 class="text-lg font-semibold text-gray-900">Inactivity Warning</h3>
             </div>
             <p class="text-gray-600 mb-6">
-                You have been inactive for 28 minutes. You will be automatically logged out in 2 minutes for security reasons.
+                You have been inactive for 8 minutes. You will be automatically logged out in 2 minutes for security reasons.
             </p>
             <div class="flex justify-end space-x-3">
                 <button id="inactivity-warning-continue" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 font-medium">
@@ -99,7 +99,7 @@ function showInactivityWarning() {
  * Handle automatic logout due to inactivity
  */
 async function handleInactivityLogout() {
-    console.log('[Inactivity Monitor] 30 minutes of inactivity detected. Logging out...');
+    console.log('[Inactivity Monitor] 10 minutes of inactivity detected. Logging out...');
 
     try {
         // Call logout API
@@ -148,7 +148,7 @@ function showLogoutMessage() {
             </svg>
             <h3 class="text-xl font-bold text-gray-900 mb-2">Session Expired</h3>
             <p class="text-gray-600 mb-4">
-                You have been logged out due to 30 minutes of inactivity.
+                You have been logged out due to 10 minutes of inactivity.
             </p>
             <p class="text-sm text-gray-500">
                 Redirecting to login page...
@@ -162,7 +162,7 @@ function showLogoutMessage() {
  * Initialize the inactivity monitor
  */
 export function initializeInactivityMonitor() {
-    console.log('[Inactivity Monitor] Initialized - 30 minute timeout');
+    console.log('[Inactivity Monitor] Initialized - 10 minute timeout');
 
     // Track user activity events
     const activityEvents = ['mousedown', 'mousemove', 'keypress', 'scroll', 'touchstart', 'click'];
