@@ -1,5 +1,5 @@
 ﻿import { Link, usePage } from '@inertiajs/react';
-import { PropsWithChildren, useState, useEffect } from 'react';
+import { PropsWithChildren, useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import { colors } from '@/lib/colors';
 import {
@@ -7,6 +7,7 @@ import {
     Users,
     Calendar,
     FileText,
+    FileClock,
     Package,
     LogIn,
     LogOut as LogOutIcon,
@@ -69,6 +70,7 @@ const iconMap: Record<string, React.ReactNode> = {
     truckplateimages: <Truck className="h-5 w-5" />,
     database: <Database className="h-5 w-5" />,
     edi: <FileCode2 className="h-5 w-5" />,
+    'edi-logs': <FileClock className="h-5 w-5" />,
     'mobile-settings': <Smartphone className="h-5 w-5" />,
     'app-settings': <Settings className="h-5 w-5" />,
 };
@@ -85,6 +87,8 @@ export default function Authenticated({ children }: PropsWithChildren) {
     
     // Mobile menu state
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+    const sidebarNavRef = useRef<HTMLElement | null>(null);
+    const sidebarScrollTopRef = useRef(0);
     
     const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
     const currentPath = page.url;
@@ -97,6 +101,38 @@ export default function Authenticated({ children }: PropsWithChildren) {
     // Close mobile menu when route changes
     useEffect(() => {
         setMobileMenuOpen(false);
+    }, [currentPath]);
+
+    // Keep the menu at the same position when navigating between pages. The
+    // layout normally persists across Inertia visits, but storage also covers
+    // a full layout remount or browser refresh.
+    useEffect(() => {
+        const nav = sidebarNavRef.current;
+
+        if (!nav) {
+            return;
+        }
+
+        const savedScrollTop = Number.parseInt(localStorage.getItem('sidebarScrollTop') || '0', 10);
+        const restoreScrollPosition = () => {
+            const scrollTop = Number.isFinite(savedScrollTop) ? Math.max(0, savedScrollTop) : 0;
+            nav.scrollTop = scrollTop;
+            sidebarScrollTopRef.current = scrollTop;
+        };
+
+        const frame = window.requestAnimationFrame(restoreScrollPosition);
+        const handleScroll = () => {
+            sidebarScrollTopRef.current = nav.scrollTop;
+            localStorage.setItem('sidebarScrollTop', String(nav.scrollTop));
+        };
+
+        nav.addEventListener('scroll', handleScroll, { passive: true });
+
+        return () => {
+            window.cancelAnimationFrame(frame);
+            localStorage.setItem('sidebarScrollTop', String(sidebarScrollTopRef.current));
+            nav.removeEventListener('scroll', handleScroll);
+        };
     }, [currentPath]);
 
     // Category membership comes from the pages.category database column.
@@ -260,7 +296,7 @@ export default function Authenticated({ children }: PropsWithChildren) {
                     }}
                 >
                     {/* Scrollable Menu Section */}
-                    <nav className="app-sidebar-scrollbar flex-1 overflow-y-auto overflow-x-hidden py-4">
+                    <nav ref={sidebarNavRef} className="app-sidebar-scrollbar flex-1 overflow-y-auto overflow-x-hidden py-4">
                         <ul className="space-y-1 px-2">
                             {/* Dashboard */}
                             {uniquePermissions.some((permission) => (
