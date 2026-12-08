@@ -85,6 +85,7 @@ class EdiController extends Controller
             'templates.*.direction' => ['required', Rule::in(['IN', 'OUT'])],
             'templates.*.file_type' => ['required', Rule::in(['EDI', 'TXT'])],
             'templates.*.filename_pattern' => ['required', 'string', 'max:180'],
+            'templates.*.filename_direction_code' => ['required', 'string', 'max:20', 'regex:/^[A-Za-z0-9_-]+$/'],
             'templates.*.interchange_counter_prefix' => ['required', 'string', 'max:20'],
             'templates.*.message_counter_prefix' => ['required', 'string', 'max:20'],
             'templates.*.counter_padding' => ['required', 'integer', 'min:1', 'max:12'],
@@ -150,6 +151,7 @@ class EdiController extends Controller
             'templates.*.direction' => ['required', Rule::in(['IN', 'OUT'])],
             'templates.*.file_type' => ['required', Rule::in(['EDI', 'TXT'])],
             'templates.*.filename_pattern' => ['required', 'string', 'max:180'],
+            'templates.*.filename_direction_code' => ['required', 'string', 'max:20', 'regex:/^[A-Za-z0-9_-]+$/'],
             'templates.*.interchange_counter_prefix' => ['required', 'string', 'max:20'],
             'templates.*.message_counter_prefix' => ['required', 'string', 'max:20'],
             'templates.*.counter_padding' => ['required', 'integer', 'min:1', 'max:12'],
@@ -477,6 +479,7 @@ class EdiController extends Controller
                 [
                     'file_type' => $template['file_type'],
                     'filename_pattern' => $template['filename_pattern'],
+                    'filename_direction_code' => $template['filename_direction_code'],
                     'interchange_counter_prefix' => $template['interchange_counter_prefix'],
                     'message_counter_prefix' => $template['message_counter_prefix'],
                     'counter_padding' => $template['counter_padding'],
