@@ -801,7 +801,7 @@ class EdiProfileDispatchService
         $clientCode = strtoupper((string) optional($profile->client)->client_code);
         if ($clientCode === '') $clientCode = strtoupper((string) ($profile->legacy_key ?: 'CLIENT'));
         $clientCode = (string) preg_replace('/\s+/', '', $clientCode);
-        $directionCode = $direction === 'IN' ? 'GIE' : 'GOE';
+        $directionCode = (string) ($directionDefinition?->filename_direction_code ?: ($direction === 'IN' ? 'GIE' : 'GOE'));
         $pattern = trim((string) ($directionDefinition?->filename_pattern ?: '{client}{direction}{datetime}.{file_type}'));
         $filename = strtr($pattern, [
             '{client}' => $clientCode,
