@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\AuditController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\ContainerImagesController;
 use App\Http\Controllers\Api\EdiController;
+use App\Http\Controllers\Api\SftpServerUserController;
 use App\Http\Controllers\Api\SyncController;
 use App\Http\Controllers\Api\GuardScanController;
 use App\Http\Controllers\Api\QueueInternalController;
@@ -590,6 +591,7 @@ Route::middleware(['auth:sanctum', 'throttle:300,1'])->group(function () {
         Route::get('/clients', [EdiController::class, 'clients']);
         Route::post('/profiles', [EdiController::class, 'store']);
         Route::put('/profiles/{profile}', [EdiController::class, 'update']);
+        Route::delete('/profiles/{profile}', [EdiController::class, 'destroy']);
         Route::post('/profiles/{profile}/toggle', [EdiController::class, 'toggle']);
         Route::get('/profiles/{profile}/credentials', [EdiController::class, 'showCredentials']);
         Route::post('/profiles/{profile}/send', [EdiController::class, 'dispatch']);
@@ -597,6 +599,12 @@ Route::middleware(['auth:sanctum', 'throttle:300,1'])->group(function () {
         Route::get('/logs', [EdiController::class, 'logs']);
         Route::post('/logs/{log}/retry', [EdiController::class, 'retryLog']);
         Route::get('/logs/{log}/download', [EdiController::class, 'downloadLog']);
+        Route::get('/sftp-users', [SftpServerUserController::class, 'index']);
+        Route::put('/sftp-port', [SftpServerUserController::class, 'updatePort']);
+        Route::post('/sftp-users', [SftpServerUserController::class, 'store']);
+        Route::post('/sftp-users/{sftpServerUser}/reset-password', [SftpServerUserController::class, 'resetPassword']);
+        Route::post('/sftp-users/{sftpServerUser}/toggle', [SftpServerUserController::class, 'toggle']);
+        Route::delete('/sftp-users/{sftpServerUser}', [SftpServerUserController::class, 'destroy']);
     });
 
     // Audit Logs - Complete API with all legacy features
