@@ -18,7 +18,7 @@ import AuthenticatedLayout from '@/layouts/AuthenticatedLayout';
 import { colors } from '@/lib/colors';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Head } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import {
     Edit3,
@@ -32,8 +32,9 @@ import {
     RefreshCw,
     Save,
     Send,
+    Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 interface EdiField {
     source_column: string;
@@ -44,6 +45,10 @@ interface EdiField {
 interface EdiDirection {
     direction: 'IN' | 'OUT';
     file_type: 'EDI' | 'TXT';
+    filename_pattern?: string;
+    interchange_counter_prefix?: string;
+    message_counter_prefix?: string;
+    counter_padding?: number;
     sample_filename?: string | null;
     mappings?: Array<{ token: string; source_column: string }>;
     mapping_suggestions?: Array<{ token: string; source_column: string; segment?: string; element?: number; meaning?: string }>;
@@ -61,17 +66,7 @@ interface EdiDirection {
         ai_layout?: { segments?: Array<{ tag: string; element_count?: number; qualifier?: string | null }> } | null;
     };
     draft_token?: string;
-}
-interface EdiLog extends Record<string, unknown> {
-    log_id: number;
-    profile_id: number;
-    direction: 'IN' | 'OUT';
-    filename: string;
-    transaction_count: number;
-    status: string;
-    attempts: number;
-    error_message?: string | null;
-    created_at: string;
+    template_text?: string | null;
 }
 interface EdiProfile extends Record<string, unknown> {
     profile_id: number;
@@ -154,11 +149,10 @@ const clone = (profile: EdiProfile): EdiProfile => ({
 
 export default function Index() {
     const { toasts, removeToast, success, error: showError } = useModernToast();
+    const page = usePage();
+    const permissions = ((page.props as Record<string, unknown>).auth as { permissions?: Array<{ page: string; acs_delete: number }> } | undefined)?.permissions || [];
+    const canDelete = permissions.some((permission) => permission.page.toLowerCase() === 'edi' && Number(permission.acs_delete) > 0);
     const [profiles, setProfiles] = useState<EdiProfile[]>([]);
-    const [logs, setLogs] = useState<EdiLog[]>([]);
-    const [logsPage, setLogsPage] = useState(1);
-    const [logsPerPage, setLogsPerPage] = useState(25);
-    const [logsPagination, setLogsPagination] = useState({ currentPage: 1, totalPages: 1, total: 0, perPage: 25 });
     const [clients, setClients] = useState<ClientOption[]>([]);
     const [selected, setSelected] = useState<EdiProfile | null>(null);
     const [viewOpen, setViewOpen] = useState(false);
@@ -170,12 +164,15 @@ export default function Index() {
         username: '',
         password: '',
         api_key: '',
+        sender_password: '',
     });
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [sending, setSending] = useState<number | null>(null);
     const [toggling, setToggling] = useState<number | null>(null);
     const [toggleProfileTarget, setToggleProfileTarget] = useState<EdiProfile | null>(null);
+    const [deleteProfileTarget, setDeleteProfileTarget] = useState<EdiProfile | null>(null);
+    const [deleting, setDeleting] = useState(false);
     const [generating, setGenerating] = useState<number | null>(null);
     const [generateOpen, setGenerateOpen] = useState(false);
     const [sendOpen, setSendOpen] = useState(false);
@@ -193,27 +190,70 @@ export default function Index() {
     const [sampleAnalyzing, setSampleAnalyzing] = useState<{ IN: boolean; OUT: boolean }>({ IN: false, OUT: false });
     const [mappingSelections, setMappingSelections] = useState<{ IN: Record<string, string>; OUT: Record<string, string> }>({ IN: {}, OUT: {} });
     const [secretsVisible, setSecretsVisible] = useState(false);
+    const [templates, setTemplates] = useState({
+        IN: { file_type: 'EDI' as 'EDI' | 'TXT', filename_pattern: '{client}{direction}{datetime}.{file_type}', interchange_counter_prefix: 'REF', message_counter_prefix: 'MSG', counter_padding: 4, template_text: '' },
+        OUT: { file_type: 'EDI' as 'EDI' | 'TXT', filename_pattern: '{client}{direction}{datetime}.{file_type}', interchange_counter_prefix: 'REF', message_counter_prefix: 'MSG', counter_padding: 4, template_text: '' },
+    });
+    const [activeTemplateDirection, setActiveTemplateDirection] = useState<'IN' | 'OUT'>('IN');
+    const [generatedOwnSftp, setGeneratedOwnSftp] = useState<{ username: string; password: string; folder: string } | null>(null);
+    const templateRefs = useRef<Record<'IN' | 'OUT', HTMLTextAreaElement | null>>({ IN: null, OUT: null });
+    const templateTokens = [
+        ...sourceFields.map((field) => ({ label: field, token: `{{field:${field}}}`, group: 'Inventory fields' })),
+        { label: 'Date added (YmdHi)', token: '{{field:date_added:YmdHi}}', group: 'Values' },
+        { label: 'Date added (Y-m-d)', token: '{{field:date_added:Y-m-d}}', group: 'Values' },
+        { label: 'Date added (d/m/Y)', token: '{{field:date_added:d/m/Y}}', group: 'Values' },
+        { label: 'Current date/time', token: '{{value:now_yymmdd_hi}}', group: 'Values' },
+        { label: 'Current date/time (Y-m-d H:i)', token: '{{value:now:Y-m-d H:i}}', group: 'Values' },
+        { label: 'Load code', token: '{{value:load_code}}', group: 'Values' },
+        { label: 'Interchange counter', token: '{{counter:interchange}}', group: 'Counters' },
+        { label: 'Message counter', token: '{{counter:message}}', group: 'Counters' },
+        { label: 'Transaction count', token: '{{counter:transaction_count}}', group: 'Counters' },
+        { label: 'Repeat transactions', token: '[[EACH_TRANSACTION]]\n[[END_TRANSACTION]]', group: 'Template controls' },
+    ];
 
-    const load = async (page = logsPage, perPage = logsPerPage) => {
+    const insertTemplateToken = (direction: 'IN' | 'OUT', token: string) => {
+        const element = templateRefs.current[direction];
+        const current = templates[direction].template_text;
+        const start = element?.selectionStart ?? current.length;
+        const end = element?.selectionEnd ?? current.length;
+        const next = current.slice(0, start) + token + current.slice(end);
+        setTemplates((state) => ({ ...state, [direction]: { ...state[direction], template_text: next } }));
+        requestAnimationFrame(() => {
+            element?.focus();
+            element?.setSelectionRange(start + token.length, start + token.length);
+        });
+    };
+
+    const setTemplatesFromProfile = (profile: EdiProfile) => {
+        setTemplates({
+            IN: {
+                file_type: profile.directions?.find((item) => item.direction === 'IN')?.file_type || 'EDI',
+                filename_pattern: profile.directions?.find((item) => item.direction === 'IN')?.filename_pattern || '{client}{direction}{datetime}.{file_type}',
+                interchange_counter_prefix: profile.directions?.find((item) => item.direction === 'IN')?.interchange_counter_prefix || 'REF',
+                message_counter_prefix: profile.directions?.find((item) => item.direction === 'IN')?.message_counter_prefix || 'MSG',
+                counter_padding: profile.directions?.find((item) => item.direction === 'IN')?.counter_padding || 4,
+                template_text: profile.directions?.find((item) => item.direction === 'IN')?.template_text || '',
+            },
+            OUT: {
+                file_type: profile.directions?.find((item) => item.direction === 'OUT')?.file_type || 'EDI',
+                filename_pattern: profile.directions?.find((item) => item.direction === 'OUT')?.filename_pattern || '{client}{direction}{datetime}.{file_type}',
+                interchange_counter_prefix: profile.directions?.find((item) => item.direction === 'OUT')?.interchange_counter_prefix || 'REF',
+                message_counter_prefix: profile.directions?.find((item) => item.direction === 'OUT')?.message_counter_prefix || 'MSG',
+                counter_padding: profile.directions?.find((item) => item.direction === 'OUT')?.counter_padding || 4,
+                template_text: profile.directions?.find((item) => item.direction === 'OUT')?.template_text || '',
+            },
+        });
+    };
+
+    const load = async () => {
         setLoading(true);
         try {
-            const [profiles, clientList, logList] = await Promise.all([
+            const [profiles, clientList] = await Promise.all([
                 axios.get('/api/edi/profiles'),
                 axios.get('/api/edi/clients'),
-                axios.get(`/api/edi/logs?page=${page}&per_page=${perPage}`),
             ]);
             setProfiles(profiles.data.data || []);
             setClients(clientList.data.data || []);
-            setLogs(logList.data.data?.data || []);
-            const meta = logList.data.data || {};
-            setLogsPage(meta.current_page || page);
-            setLogsPerPage(meta.per_page || perPage);
-            setLogsPagination({
-                currentPage: meta.current_page || page,
-                totalPages: meta.last_page || 1,
-                total: meta.total || 0,
-                perPage: meta.per_page || perPage,
-            });
         } catch {
             showError('Unable to load EDI profiles.');
         } finally {
@@ -246,7 +286,10 @@ export default function Index() {
             username: profile.credential_metadata?.username || '',
             password: '',
             api_key: '',
+            sender_password: '',
         });
+        setTemplatesFromProfile(profile);
+        setGeneratedOwnSftp(null);
         setSecretsVisible(false);
         setEditOpen(true);
     };
@@ -289,7 +332,13 @@ export default function Index() {
             username: '',
             password: '',
             api_key: '',
+            sender_password: '',
         });
+        setTemplates({
+            IN: { file_type: 'EDI', filename_pattern: '{client}{direction}{datetime}.{file_type}', interchange_counter_prefix: 'REF', message_counter_prefix: 'MSG', counter_padding: 4, template_text: '' },
+            OUT: { file_type: 'EDI', filename_pattern: '{client}{direction}{datetime}.{file_type}', interchange_counter_prefix: 'REF', message_counter_prefix: 'MSG', counter_padding: 4, template_text: '' },
+        });
+        setGeneratedOwnSftp(null);
         setSecretsVisible(false);
         setIsAdding(true);
         setEditOpen(true);
@@ -318,28 +367,43 @@ export default function Index() {
             const profilePayload = {
                 ...selected,
             };
-            const isFileTransfer = ['sftp', 'ftp', 'ftps'].includes(selected.destination_type);
+            const isFileTransfer = ['sftp', 'own_sftp', 'ftp', 'ftps'].includes(selected.destination_type);
             const entered = Object.fromEntries(
                 Object.entries(credentials).filter(([key, value]) => {
                     // Port and username are non-secret editable values. Keep
                     // an empty port in the request so the server can remove a
                     // previously saved value such as 22.
                     if (isFileTransfer && (key === 'port' || key === 'username')) return true;
-                    return Boolean(value) && (secretsVisible || !['password', 'api_key'].includes(key));
+                    return Boolean(value) && (isAdding || secretsVisible || !['password', 'api_key', 'sender_password'].includes(key));
                 }),
             );
             const response = isAdding
                 ? await axios.post('/api/edi/profiles', {
                       ...profilePayload,
                       credentials: entered,
+                      templates: Object.entries(templates).map(([direction, template]) => ({ direction, ...template })),
                   })
                 : await axios.put(
                       `/api/edi/profiles/${selected.profile_id}`,
                       Object.keys(entered).length
-                          ? { ...profilePayload, credentials: entered }
-                          : profilePayload,
+                          ? { ...profilePayload, credentials: entered, templates: Object.entries(templates).map(([direction, template]) => ({ direction, ...template })) }
+                          : { ...profilePayload, templates: Object.entries(templates).map(([direction, template]) => ({ direction, ...template })) },
                   );
             const saved = response.data.data as EdiProfile;
+            const ownSftpGenerated = Boolean(response.data.data?.generated_sftp_password);
+            if (ownSftpGenerated) {
+                setGeneratedOwnSftp({
+                    username: response.data.data.generated_sftp_username,
+                    password: response.data.data.generated_sftp_password,
+                    folder: response.data.data.sftp_client_folder,
+                });
+                setCredentials((current) => ({
+                    ...current,
+                    username: response.data.data.generated_sftp_username,
+                    password: response.data.data.generated_sftp_password,
+                }));
+                setSecretsVisible(true);
+            }
             setProfiles((current) =>
                 isAdding
                     ? [...current, saved]
@@ -349,7 +413,7 @@ export default function Index() {
             );
             setSelected(clone(saved));
             setIsAdding(false);
-            setEditOpen(false);
+            setEditOpen(ownSftpGenerated);
             success(isAdding ? 'EDI profile created.' : 'EDI profile saved.');
         } catch (error: any) {
             showError(error?.response?.data?.message || 'Unable to save EDI profile.');
@@ -370,6 +434,7 @@ export default function Index() {
                 ...current,
                 password: response.data.data?.password || '',
                 api_key: response.data.data?.api_key || '',
+                sender_password: response.data.data?.sender_password || '',
             }));
             setSecretsVisible(true);
         } catch {
@@ -405,6 +470,20 @@ export default function Index() {
             setToggleProfileTarget(null);
         }
     };
+    const deleteProfile = async () => {
+        if (!deleteProfileTarget) return;
+        setDeleting(true);
+        try {
+            await axios.delete(`/api/edi/profiles/${deleteProfileTarget.profile_id}`);
+            setProfiles((current) => current.filter((profile) => profile.profile_id !== deleteProfileTarget.profile_id));
+            success('EDI profile deleted.');
+            setDeleteProfileTarget(null);
+        } catch (error: any) {
+            showError(error?.response?.data?.message || 'Unable to delete EDI profile.');
+        } finally {
+            setDeleting(false);
+        }
+    };
     const sendManual = async () => {
         if (!sendProfile) return;
         setSending(sendProfile.profile_id);
@@ -428,15 +507,6 @@ export default function Index() {
             showError(error?.response?.data?.message || 'Unable to queue EDI send.');
         } finally {
             setSending(null);
-        }
-    };
-    const retryLog = async (log: EdiLog) => {
-        try {
-            await axios.post(`/api/edi/logs/${log.log_id}/retry`);
-            await load();
-            success(`Retry requested for ${log.filename}.`);
-        } catch (error: any) {
-            showError(error?.response?.data?.message || 'Unable to retry EDI log.');
         }
     };
     const generateDownload = async () => {
@@ -525,52 +595,6 @@ export default function Index() {
                         </button>
                     </div>
                 </div>
-                <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                        <h2 className="text-xl font-semibold text-gray-900">EDI Logs</h2>
-                        <span className="text-xs text-gray-500">Delivery history, retries, and generated files</span>
-                    </div>
-                    <div className="w-full overflow-x-auto">
-                        <ModernTable<EdiLog>
-                            loading={loading}
-                            data={logs}
-                            emptyMessage="No EDI delivery logs"
-                            pagination={{
-                                ...logsPagination,
-                                onPageChange: (page) => void load(page, logsPerPage),
-                                onPerPageChange: (perPage) => void load(1, perPage),
-                                rowsOptions: [10, 25, 50, 100],
-                            }}
-                            columns={[
-                                { key: 'filename', label: 'File', render: (row) => <span className="font-mono text-xs">{row.filename}</span> },
-                                { key: 'direction', label: 'Direction', render: (row) => <ModernBadge variant="default">{row.direction}</ModernBadge> },
-                                { key: 'transaction_count', label: 'Transactions', render: (row) => row.transaction_count },
-                                { key: 'status', label: 'Status', render: (row) => <ModernBadge variant={row.status === 'sent' ? 'success' : row.status === 'failed' ? 'error' : 'default'}>{row.status}</ModernBadge> },
-                                { key: 'created_at', label: 'Created', render: (row) => new Date(row.created_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }) },
-                                { key: 'actions', label: 'Actions', disableRowClick: true, render: (row) => <div className="flex items-center gap-2">
-                                    <a
-                                        className="inline-flex h-9 w-9 items-center justify-center gap-2 rounded-lg bg-[#3E9AF4] text-white shadow-sm transition-all duration-200 hover:bg-[#2563EB] hover:shadow-md"
-                                        href={`/api/edi/logs/${row.log_id}/download`}
-                                        title="Download EDI file"
-                                        aria-label={`Download ${row.filename}`}
-                                    >
-                                        <Download className="h-4 w-4" />
-                                    </a>
-                                    {row.status === 'failed' ? (
-                                        <button
-                                            className="inline-flex h-9 w-9 items-center justify-center gap-2 rounded-lg bg-[#F59E0B] text-white shadow-sm transition-all duration-200 hover:bg-[#D97706] hover:shadow-md"
-                                            onClick={() => retryLog(row)}
-                                            title="Retry failed EDI delivery"
-                                            aria-label={`Retry ${row.filename}`}
-                                        >
-                                            <RefreshCw className="h-4 w-4" />
-                                        </button>
-                                    ) : null}
-                                </div> },
-                            ]}
-                        />
-                    </div>
-                </div>
                 <div className="w-full max-w-full overflow-x-auto">
                     <ModernTable<EdiProfile>
                         loading={loading}
@@ -646,7 +670,7 @@ export default function Index() {
                                 label: 'Actions',
                                 disableRowClick: true,
                                 render: (row) => (
-                                    <div className="flex min-w-[110px] gap-2">
+                                    <div className="grid w-fit min-w-[150px] grid-cols-3 gap-2">
                                         <ModernButton
                                             variant="primary"
                                             size="sm"
@@ -673,6 +697,19 @@ export default function Index() {
                                         >
                                             <Edit3 className="h-3.5 w-3.5" />
                                         </ModernButton>
+                                        {canDelete ? (
+                                            <ModernButton
+                                                variant="delete"
+                                                size="sm"
+                                                onClick={(event: React.MouseEvent) => {
+                                                    event.stopPropagation();
+                                                    setDeleteProfileTarget(row);
+                                                }}
+                                                title="Delete profile"
+                                            >
+                                                <Trash2 className="h-3.5 w-3.5" />
+                                            </ModernButton>
+                                        ) : null}
                                         <ModernButton
                                             variant={row.is_enabled ? 'toggle' : 'add'}
                                             size="sm"
@@ -971,6 +1008,17 @@ export default function Index() {
                     </DialogHeader>
                     {selected && (
                         <div className="space-y-5 px-6 py-5">
+                            {generatedOwnSftp ? (
+                                <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+                                    <div className="font-semibold">OWN SFTP account created</div>
+                                    <div className="mt-2 grid gap-1 sm:grid-cols-3">
+                                        <div><span className="font-medium">Username:</span> {generatedOwnSftp.username}</div>
+                                        <div><span className="font-medium">Password:</span> <span className="font-mono">{generatedOwnSftp.password}</span></div>
+                                        <div><span className="font-medium">Client folder:</span> <span className="font-mono">{generatedOwnSftp.folder}</span></div>
+                                    </div>
+                                    <div className="mt-2 text-xs">This password is stored encrypted and can be revealed again from the profile credentials.</div>
+                                </div>
+                            ) : null}
                             <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
                                 <div className="mb-3 flex items-center gap-2">
                                     <div className="h-2 w-2 rounded-full bg-[#3E9AF4]" />
@@ -1039,14 +1087,11 @@ export default function Index() {
                                             </SelectContent>
                                         </Select>
                                     </label>
-                                    <div className="mt-4 flex items-center gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-medium text-gray-700">
-                                        <Checkbox
-                                            id="edi-profile-enabled"
-                                            checked={Boolean(selected.is_enabled)}
-                                            onCheckedChange={(checked) => update({ is_enabled: checked === true })}
-                                            aria-label="Enabled"
-                                        />
-                                        <label htmlFor="edi-profile-enabled" className="cursor-pointer">Enabled</label>
+                                    <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-medium text-gray-700">
+                                        <span>Profile status</span>
+                                        <button type="button" onClick={() => update({ is_enabled: !selected.is_enabled })} className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${selected.is_enabled ? 'bg-emerald-500' : 'bg-gray-300'}`} aria-pressed={selected.is_enabled}>
+                                            <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition ${selected.is_enabled ? 'translate-x-6' : 'translate-x-1'}`} />
+                                        </button>
                                     </div>
                                 </div>
                             <div className="mt-5 border-t border-gray-200 pt-4">
@@ -1107,17 +1152,13 @@ export default function Index() {
                                         <Select value={selected.destination_type} onValueChange={(value) => update({ destination_type: value })}>
                                             <SelectTrigger className="mt-1 w-full text-gray-900"><SelectValue /></SelectTrigger>
                                             <SelectContent>
-                                                <SelectItem value="cache_csp">Cache / CSP</SelectItem>
                                                 <SelectItem value="sftp">SFTP</SelectItem>
-                                                <SelectItem value="ftp">FTP</SelectItem>
-                                                <SelectItem value="ftps">FTPS</SelectItem>
-                                                <SelectItem value="http">HTTP</SelectItem>
-                                                <SelectItem value="https">HTTPS/API</SelectItem>
-                                                <SelectItem value="manual">Manual / not configured</SelectItem>
+                                                <SelectItem value="own_sftp">OWN SFTP</SelectItem>
+                                                <SelectItem value="email">EMAIL</SelectItem>
                                             </SelectContent>
                                         </Select>
                                     </label>
-                                {['sftp', 'ftp', 'ftps'].includes(selected.destination_type) ? (
+                                {['sftp', 'own_sftp', 'ftp', 'ftps'].includes(selected.destination_type) ? (
                                     <>
                                         <label className="text-sm font-medium text-gray-700">
                                             Host
@@ -1132,13 +1173,39 @@ export default function Index() {
                                         <label className="text-sm font-medium text-gray-700">
                                             Remote path
                                             <Input
-                                                value={destination.remote_path || ''}
+                                                value={selected.destination_type === 'own_sftp' ? '/' : (destination.remote_path || '')}
                                                 onChange={(e) => update({ destination_config: { ...destination, remote_path: e.target.value } })}
-                                                placeholder="/To_MSC/CODECO"
+                                                placeholder="/"
+                                                readOnly={selected.destination_type === 'own_sftp'}
                                                 aria-label="Remote path"
                                                 className="mt-1 w-full"
                                             />
                                         </label>
+                                    </>
+                                ) : selected.destination_type === 'email' ? (
+                                    <>
+                                        {(['sender_name', 'sender_email'] as const).map((key) => (
+                                            <label key={key} className="text-sm font-medium text-gray-700">
+                                                {key === 'sender_name' ? 'Sender name' : 'Sender email'}
+                                                <Input value={destination[key] || ''} onChange={(e) => update({ destination_config: { ...destination, [key]: e.target.value } })} placeholder={key === 'sender_name' ? 'Sender name' : 'Sender email'} className="mt-1 w-full" />
+                                            </label>
+                                        ))}
+                                        <label className="text-sm font-medium text-gray-700">
+                                            Sender password
+                                            <Input type={secretsVisible ? 'text' : 'password'} value={credentials.sender_password} onChange={(e) => setCredentials({ ...credentials, sender_password: e.target.value })} placeholder="Sender password" className="mt-1 w-full" />
+                                        </label>
+                                        {(['receiver_emails', 'cc_emails', 'subject'] as const).map((key) => (
+                                            <label key={key} className="text-sm font-medium text-gray-700">
+                                                {key === 'receiver_emails' ? 'Receiver emails' : key === 'cc_emails' ? 'CC emails' : 'Subject'}
+                                                <Input value={destination[key] || ''} onChange={(e) => update({ destination_config: { ...destination, [key]: e.target.value } })} placeholder={key === 'receiver_emails' ? 'edi@example.com, operations@example.com' : key === 'cc_emails' ? 'CC emails' : 'Subject'} className="mt-1 w-full" />
+                                            </label>
+                                        ))}
+                                        {(['content', 'signature'] as const).map((key) => (
+                                            <label key={key} className="text-sm font-medium text-gray-700">
+                                                {key === 'content' ? 'Content' : 'Signature'}
+                                                <textarea value={destination[key] || ''} onChange={(e) => update({ destination_config: { ...destination, [key]: e.target.value } })} className="mt-1 min-h-20 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900" />
+                                            </label>
+                                        ))}
                                     </>
                                 ) : (
                                     <label className="text-sm font-medium text-gray-700 md:col-span-2">
@@ -1153,6 +1220,7 @@ export default function Index() {
                                     </label>
                                 )}
                                 </div>
+                                {selected.destination_type !== 'email' ? (
                                 <div className="mt-5 border-t border-gray-200 pt-4">
                                 <h3 className="mb-3 font-semibold text-gray-900">
                                     Destination credentials
@@ -1172,31 +1240,35 @@ export default function Index() {
                                             'username',
                                             'password',
                                             'api_key',
+                                            'sender_password',
                                         ] as const
                                     ).filter((key) => {
-                                        if (['sftp', 'ftp', 'ftps'].includes(selected.destination_type)) {
+                                        if (['sftp', 'own_sftp', 'ftp', 'ftps'].includes(selected.destination_type)) {
                                             return ['port', 'username', 'password'].includes(key);
                                         }
+                                        if (selected.destination_type === 'email') return key === 'sender_password';
                                         if (['http', 'https', 'cache_csp'].includes(selected.destination_type)) {
                                             return ['username', 'password', 'api_key'].includes(key);
                                         }
                                         return false;
                                     }).map((key) => (
                                         <label key={key} className="relative text-sm font-medium text-gray-700">
-                                            <span className="mb-1 block capitalize">{key === 'api_key' ? 'API key' : key}</span>
+                                            <span className="mb-1 block capitalize">{key === 'api_key' ? 'API key' : key.replace('_', ' ')}</span>
                                             <div className="relative">
                                             <Input
-                                                type={key === 'password' || key === 'api_key' ? (secretsVisible ? 'text' : 'password') : 'text'}
-                                                value={key === 'password' || key === 'api_key'
+                                                type={key === 'password' || key === 'api_key' || key === 'sender_password' ? (secretsVisible ? 'text' : 'password') : 'text'}
+                                                value={key === 'username' && selected.destination_type === 'own_sftp'
+                                                    ? (selected.credential_metadata?.username || credentials.username)
+                                                    : key === 'password' || key === 'api_key' || key === 'sender_password'
                                                     ? (!secretsVisible && (selected.credential_metadata?.has_password || selected.credential_metadata?.has_api_key) ? '••••••••' : credentials[key])
                                                     : credentials[key]}
                                                 onChange={(e) => setCredentials({ ...credentials, [key]: e.target.value })}
                                                 placeholder={key.replace('_', ' ')}
                                                 aria-label={key.replace('_', ' ')}
-                                                readOnly={(key === 'password' || key === 'api_key') && !secretsVisible && Boolean(selected.credential_metadata?.has_password || selected.credential_metadata?.has_api_key)}
+                                                readOnly={selected.destination_type === 'own_sftp' || ((key === 'password' || key === 'api_key' || key === 'sender_password') && !secretsVisible && Boolean(selected.credential_metadata?.has_password || selected.credential_metadata?.has_api_key))}
                                                 className="w-full pr-10"
                                             />
-                                            {(key === 'password' || key === 'api_key') && (selected.credential_metadata?.has_password || selected.credential_metadata?.has_api_key) ? (
+                                            {(key === 'password' || key === 'api_key' || key === 'sender_password') && (selected.credential_metadata?.has_password || selected.credential_metadata?.has_api_key) ? (
                                                 <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); void revealSecrets(); }} className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded p-1 text-gray-500 hover:bg-gray-100 hover:text-gray-800" aria-label={secretsVisible ? 'Hide saved secret' : 'Show saved secret'}>
                                                     {secretsVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                                                 </button>
@@ -1206,6 +1278,7 @@ export default function Index() {
                                     ))}
                                 </div>
                             </div>
+                                ) : null}
                             </div>
                             <div className="hidden rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
                                 <h3 className="mb-3 font-semibold text-gray-900">
@@ -1303,40 +1376,58 @@ export default function Index() {
                                 </div>
                             </div>
                             <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-                                <h3 className="mb-3 font-semibold text-gray-900">
-                                    Output fields
-                                </h3>
-                                <div className="grid max-h-56 grid-cols-1 gap-x-4 overflow-y-auto rounded-md border p-2 md:grid-cols-3">
-                                    {sourceFields.map((field, index) => {
-                                        const current = selected.fields.find(
-                                            (item) =>
-                                                item.source_column === field,
-                                        );
-                                        return (
-                                            <div
-                                                key={field}
-                                                className="flex items-center gap-2 border-b py-1.5 text-sm last:border-0"
-                                            >
-                                                <Checkbox
-                                                    id={`edi-output-field-${field}`}
-                                                    checked={
-                                                        current?.is_enabled ??
-                                                        false
-                                                    }
-                                                    onCheckedChange={(checked) =>
-                                                        setFieldEnabled(field, checked === true)
-                                                    }
-                                                />
-                                                <label htmlFor={`edi-output-field-${field}`} className="flex cursor-pointer items-center gap-2">
-                                                <span className="w-6 text-xs text-gray-400">
-                                                    {current?.output_order ??
-                                                        index + 1}
-                                                </span>
-                                                <span>{field}</span>
+                                <div className="mb-1 flex items-center justify-between gap-3">
+                                    <h3 className="font-semibold text-gray-900">Template</h3>
+                                    <span className="text-xs text-gray-500">Click or drag a blue box into the template.</span>
+                                </div>
+                                <p className="mb-4 text-xs text-gray-500">Use one token per dynamic value. The repeat markers define the transaction block that is repeated for every inventory record.</p>
+                                <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+                                    <div>
+                                        {(['IN', 'OUT'] as const).map((direction) => (
+                                            <div key={direction} className="mb-4 rounded-lg border border-gray-200 bg-gray-50 p-3 last:mb-0">
+                                                <div className="mb-2 flex items-center justify-between gap-3">
+                                                    <span className="font-semibold text-gray-800">{direction} template</span>
+                                                    <Select value={templates[direction].file_type} onValueChange={(value) => setTemplates((state) => ({ ...state, [direction]: { ...state[direction], file_type: value as 'EDI' | 'TXT' } }))}>
+                                                        <SelectTrigger className="h-8 w-28 text-gray-900"><SelectValue /></SelectTrigger>
+                                                        <SelectContent><SelectItem value="EDI">EDI</SelectItem><SelectItem value="TXT">TXT</SelectItem></SelectContent>
+                                                    </Select>
+                                                </div>
+                                                <label className="mb-2 block text-xs font-semibold text-gray-700">
+                                                    Filename format
+                                                    <Input value={templates[direction].filename_pattern || ''} onChange={(event) => setTemplates((state) => ({ ...state, [direction]: { ...state[direction], filename_pattern: event.target.value } }))} placeholder="{client}{direction}{datetime}.{file_type}" className="mt-1 w-full font-mono text-xs" />
+                                                    <span className="mt-1 block font-normal text-gray-500">Available: {'{client}'}, {'{direction}'}, {'{datetime}'}, {'{file_type}'}, {'{profile}'}.</span>
                                                 </label>
+                                                <div className="mb-2 grid grid-cols-3 gap-2">
+                                                    <label className="text-xs font-semibold text-gray-700">Interchange prefix<Input value={templates[direction].interchange_counter_prefix || ''} onChange={(event) => setTemplates((state) => ({ ...state, [direction]: { ...state[direction], interchange_counter_prefix: event.target.value } }))} className="mt-1 w-full font-mono text-xs" /></label>
+                                                    <label className="text-xs font-semibold text-gray-700">Message prefix<Input value={templates[direction].message_counter_prefix || ''} onChange={(event) => setTemplates((state) => ({ ...state, [direction]: { ...state[direction], message_counter_prefix: event.target.value } }))} className="mt-1 w-full font-mono text-xs" /></label>
+                                                    <label className="text-xs font-semibold text-gray-700">Counter digits<Input type="number" min={1} max={12} value={templates[direction].counter_padding || 4} onChange={(event) => setTemplates((state) => ({ ...state, [direction]: { ...state[direction], counter_padding: Number(event.target.value) || 4 } }))} className="mt-1 w-full font-mono text-xs" /></label>
+                                                </div>
+                                                <textarea
+                                                    ref={(element) => { templateRefs.current[direction] = element; }}
+                                                    onFocus={() => setActiveTemplateDirection(direction)}
+                                                    value={templates[direction].template_text}
+                                                    onChange={(event) => setTemplates((state) => ({ ...state, [direction]: { ...state[direction], template_text: event.target.value } }))}
+                                                    onDragOver={(event) => event.preventDefault()}
+                                                    onDrop={(event) => { event.preventDefault(); const token = event.dataTransfer.getData('text/plain'); if (token) insertTemplateToken(direction, token); }}
+                                                    placeholder={'UNB...\n[[EACH_TRANSACTION]]\nUNH... {{field:container_no}}\n[[END_TRANSACTION]]\nUNZ...'}
+                                                    className="min-h-72 w-full rounded-md border border-gray-300 bg-white p-3 font-mono text-xs leading-5 text-gray-900"
+                                                />
                                             </div>
-                                        );
-                                    })}
+                                        ))}
+                                    </div>
+                                    <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-3">
+                                        {(['Inventory fields', 'Values', 'Counters', 'Template controls'] as const).map((group) => (
+                                            <div key={group} className="mb-3 last:mb-0">
+                                                <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-600">{group}</div>
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {templateTokens.filter((item) => item.group === group).map((item) => (
+                                                        <button key={item.token} type="button" draggable onDragStart={(event) => event.dataTransfer.setData('text/plain', item.token)} onClick={() => insertTemplateToken(activeTemplateDirection, item.token)} className="cursor-grab rounded-md border border-blue-200 bg-white px-2 py-1 text-left text-[11px] font-medium text-blue-700 shadow-sm hover:border-blue-400 hover:bg-blue-50 active:cursor-grabbing" title={item.token}>{item.label}</button>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        ))}
+                                        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-2 text-[11px] leading-4 text-amber-900">Click inserts into the {activeTemplateDirection} editor. Dragging a box into either editor inserts it at the drop position.</div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -1371,6 +1462,17 @@ export default function Index() {
                 confirmText={toggleProfileTarget?.is_enabled ? 'Yes, disable' : 'Yes, enable'}
                 type={toggleProfileTarget?.is_enabled ? 'warning' : 'success'}
                 onConfirm={() => void toggleProfile()}
+            />
+            <ModernConfirmDialog
+                open={deleteProfileTarget !== null}
+                onOpenChange={(open) => {
+                    if (!open && !deleting) setDeleteProfileTarget(null);
+                }}
+                title="Delete EDI profile?"
+                description={deleteProfileTarget ? `This will permanently delete "${deleteProfileTarget.profile_name}" and its EDI configuration and logs.` : ''}
+                confirmText={deleting ? 'Deleting…' : 'Yes, delete'}
+                type="danger"
+                onConfirm={() => void deleteProfile()}
             />
             <ToastContainer toasts={toasts} removeToast={removeToast} />
         </AuthenticatedLayout>
