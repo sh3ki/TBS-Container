@@ -14,7 +14,7 @@ class SftpPortalController extends Controller
     {
         if (session('sftp_portal_user_id')) {
             $user = SftpServerUser::find((int) session('sftp_portal_user_id'));
-            if ($user) return redirect()->route('sftp.portal', ['clientCode' => $user->client_code]);
+            if ($user) return redirect()->route($this->routeName($request, 'sftp.portal'), ['clientCode' => $user->client_code]);
         }
         return Inertia::render('Sftp/Login');
     }
@@ -30,7 +30,7 @@ class SftpPortalController extends Controller
         if (! $valid) return back()->withErrors(['username' => 'Invalid SFTP username or password.'])->withInput($request->only('username'));
         $request->session()->regenerate();
         $request->session()->put(['sftp_portal_user_id' => $user->sftp_user_id, 'sftp_portal_last_activity' => now()->timestamp]);
-        return redirect()->route('sftp.portal', ['clientCode' => $user->client_code]);
+        return redirect()->route($this->routeName($request, 'sftp.portal'), ['clientCode' => $user->client_code]);
     }
 
     public function index(Request $request, string $clientCode)
@@ -57,11 +57,18 @@ class SftpPortalController extends Controller
     public function logout(Request $request)
     {
         $request->session()->forget(['sftp_portal_user_id', 'sftp_portal_last_activity']);
-        return redirect()->route('sftp.login');
+        return redirect()->route($this->routeName($request, 'sftp.login'));
     }
 
     private function user(Request $request): SftpServerUser
     {
         return SftpServerUser::findOrFail((int) $request->session()->get('sftp_portal_user_id'));
+    }
+
+    private function routeName(Request $request, string $legacyName): string
+    {
+        return str_starts_with(strtolower($request->getHost()), 'sftp.')
+            ? 'sftp.subdomain.'.substr($legacyName, strlen('sftp.'))
+            : $legacyName;
     }
 }
