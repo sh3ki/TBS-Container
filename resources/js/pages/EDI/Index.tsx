@@ -280,6 +280,19 @@ export default function Index() {
         setSelected(clone(profile));
         setViewOpen(true);
     };
+    const loadSavedCredentials = async (profileId: number) => {
+        try {
+            const response = await axios.get(`/api/edi/profiles/${profileId}/credentials`);
+            setCredentials((current) => ({
+                ...current,
+                password: response.data.data?.password || '',
+                api_key: response.data.data?.api_key || '',
+                sender_password: response.data.data?.sender_password || '',
+            }));
+        } catch {
+            // Keep the form usable even when an older profile has no saved secret.
+        }
+    };
     const openEdit = (profile: EdiProfile) => {
         setSelected(clone(profile));
         setIsAdding(false);
@@ -295,6 +308,7 @@ export default function Index() {
         setGeneratedOwnSftp(null);
         setSecretsVisible(false);
         setEditOpen(true);
+        void loadSavedCredentials(profile.profile_id);
     };
     const openAdd = () => {
         setSelected({
@@ -417,6 +431,9 @@ export default function Index() {
             setSelected(clone(saved));
             setIsAdding(false);
             setEditOpen(ownSftpGenerated);
+            if (saved.destination_type === 'email' && saved.profile_id) {
+                void loadSavedCredentials(saved.profile_id);
+            }
             success(isAdding ? 'EDI profile created.' : 'EDI profile saved.');
         } catch (error: any) {
             showError(error?.response?.data?.message || 'Unable to save EDI profile.');
