@@ -187,7 +187,6 @@ function QueueColumn({
     serving = false,
     servingCapacity = 0,
     plannerMode = false,
-    manualPending = false,
     canEdit,
     activeGroup,
     setActiveGroup,
@@ -209,7 +208,6 @@ function QueueColumn({
     serving?: boolean;
     servingCapacity?: number;
     plannerMode?: boolean;
-    manualPending?: boolean;
     canEdit: boolean;
     activeGroup: string | null;
     setActiveGroup: (group: string | null) => void;
@@ -671,15 +669,13 @@ function QueueColumn({
                                                 Forfeit
                                             </button>
                                         )}
-                                    {plannerMode ? (
+                                    {plannerMode && entry.status === 'arrived' ? (
                                         <button
                                             type="button"
                                             disabled={
-                                                manualPending ||
                                                 Boolean(entry.manual_reason)
                                             }
                                             title={
-                                                manualPending ||
                                                 entry.manual_reason
                                                     ? 'Manual capture already requested.'
                                                     : 'Request manual capture'
@@ -891,9 +887,6 @@ export default function QueueIndex({
     const [manualGuardUserId, setManualGuardUserId] = useState('');
     const [guardAccounts, setGuardAccounts] = useState<GuardAccount[]>([]);
     const [manualId, setManualId] = useState<number | null>(null);
-    const manualPending =
-        queue.waiting_in.some((entry) => Boolean(entry.manual_reason)) ||
-        queue.waiting_out.some((entry) => Boolean(entry.manual_reason));
     const [statusConfirmation, setStatusConfirmation] = useState<{
         entry: QueueEntry;
         status: 'calling' | 'arrived' | 'floating' | 'forfeited' | 'standby';
@@ -1342,7 +1335,6 @@ export default function QueueIndex({
                         group="waiting_in"
                         entries={queue.waiting_in}
                         plannerMode={plannerMode}
-                        manualPending={manualPending}
                         canEdit={canEditQueue}
                         activeGroup={activeGroup}
                         setActiveGroup={setActiveGroup}
@@ -1373,7 +1365,6 @@ export default function QueueIndex({
                         group="waiting_out"
                         entries={queue.waiting_out}
                         plannerMode={plannerMode}
-                        manualPending={manualPending}
                         canEdit={canEditQueue}
                         activeGroup={activeGroup}
                         setActiveGroup={setActiveGroup}
