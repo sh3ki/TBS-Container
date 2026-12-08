@@ -33,7 +33,7 @@ class GuardScanController extends Controller
         $manualCapture = DB::table('queue_entries')
             ->whereNotNull('manual_reason')
             ->where('manual_guard_user_id', $guardUserId ?: 0)
-            ->whereIn('status', $activeStatuses)
+            ->where('status', 'arrived')
             ->whereNull('completed_at')
             ->orderBy('id')
             ->first(['id', 'plate_no', 'direction', 'manual_reason', 'manual_guard_user_id']);
@@ -105,7 +105,7 @@ class GuardScanController extends Controller
         $entry = DB::table('queue_entries')
             ->where('id', $validated['queue_entry_id'])
             ->whereNotNull('manual_reason')
-            ->whereIn('status', ['waiting', 'calling', 'floating'])
+            ->where('status', 'arrived')
             ->whereNull('completed_at')
             ->first();
         if (!$entry) {
@@ -130,7 +130,7 @@ class GuardScanController extends Controller
                 $locked = DB::table('queue_entries')
                     ->where('id', $entry->id)
                     ->whereNotNull('manual_reason')
-                    ->whereIn('status', ['waiting', 'calling', 'floating'])
+                    ->where('status', 'arrived')
                     ->whereNull('completed_at')
                     ->lockForUpdate()
                     ->first();
