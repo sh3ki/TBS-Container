@@ -1213,9 +1213,9 @@ export default function Index() {
                                         <label className="text-sm font-medium text-gray-700">
                                             Sender password
                                             <div className="relative">
-                                                <Input type={secretsVisible ? 'text' : 'password'} value={!secretsVisible && selected.credential_metadata?.has_password ? '••••••••' : credentials.sender_password} onChange={(e) => setCredentials({ ...credentials, sender_password: e.target.value })} placeholder="Sender password" readOnly={!secretsVisible && Boolean(selected.credential_metadata?.has_password)} className="mt-1 w-full pr-10" />
-                                                {selected.credential_metadata?.has_password ? (
-                                                    <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); void revealSecrets(); }} className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded p-1 text-gray-500 hover:bg-gray-100 hover:text-gray-800" aria-label={secretsVisible ? 'Hide sender password' : 'Show sender password'}>
+                                                <Input type={secretsVisible ? 'text' : 'password'} value={credentials.sender_password} onChange={(e) => setCredentials({ ...credentials, sender_password: e.target.value })} placeholder="Leave blank to keep current password" className="mt-1 w-full pr-10" />
+                                                {selected.destination_type === 'email' ? (
+                                                    <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); if (selected.profile_id) { void revealSecrets(); } else { setSecretsVisible((visible) => !visible); } }} className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded p-1 text-gray-500 hover:bg-gray-100 hover:text-gray-800" aria-label={secretsVisible ? 'Hide sender password' : 'Show sender password'}>
                                                         {secretsVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                                                     </button>
                                                 ) : null}
