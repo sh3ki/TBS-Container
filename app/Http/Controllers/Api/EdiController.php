@@ -7,6 +7,8 @@ use App\Models\EdiProfile;
 use App\Models\Codeco;
 use App\Services\EdiProfileDispatchService;
 use App\Services\GroqCodecoAnalyzer;
+use App\Services\SftpServerUserService;
+use App\Models\SftpServerUser;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -50,7 +52,7 @@ class EdiController extends Controller
         ]);
     }
 
-    public function store(Request $request)
+    public function store(Request $request, SftpServerUserService $sftpUsers)
     {
         $this->ensureAdmin();
 
@@ -70,7 +72,7 @@ class EdiController extends Controller
             'line_ending' => ['required', Rule::in(['LF', 'CRLF'])],
             'record_terminator' => ['required', 'string', 'max:80'],
             'terminator_mode' => ['required', Rule::in(['once', 'per_record'])],
-            'destination_type' => ['required', Rule::in(['http', 'https', 'sftp', 'ftp', 'ftps', 'cache_csp', 'file', 'email', 'manual'])],
+            'destination_type' => ['required', Rule::in(['sftp', 'own_sftp', 'email'])],
             'destination_config' => ['nullable', 'array'],
             'credentials' => ['nullable', 'array'],
             'notes' => ['nullable', 'string'],
@@ -79,19 +81,26 @@ class EdiController extends Controller
             'fields.*.output_order' => ['required', 'integer', 'min:1'],
             'fields.*.transform' => ['nullable', 'string', 'max:40'],
             'fields.*.is_enabled' => ['required', 'boolean'],
+            'templates' => ['nullable', 'array'],
+            'templates.*.direction' => ['required', Rule::in(['IN', 'OUT'])],
+            'templates.*.file_type' => ['required', Rule::in(['EDI', 'TXT'])],
+            'templates.*.filename_pattern' => ['required', 'string', 'max:180'],
+            'templates.*.interchange_counter_prefix' => ['required', 'string', 'max:20'],
+            'templates.*.message_counter_prefix' => ['required', 'string', 'max:20'],
+            'templates.*.counter_padding' => ['required', 'integer', 'min:1', 'max:12'],
+            'templates.*.template_text' => ['nullable', 'string', 'max:100000'],
         ]);
         $validated['schedule_minutes'] = max(1, (int) round(((int) $validated['interval_seconds']) / 60));
         $validated['manual_enabled'] = true;
         $validated['automatic_enabled'] = true;
-        if ($validated['is_enabled']) {
-            abort(422, 'Create the profile disabled, configure the required client formatter, then enable it.');
-        }
-
         $profile = new EdiProfile(collect($validated)->except(['fields', 'credentials'])->all());
         $profile->credentials = array_filter($validated['credentials'] ?? [])
             ? Crypt::encryptString(json_encode($validated['credentials']))
             : null;
-        if ($profile->is_enabled) $profile->enabled_at = now('Asia/Manila');
+        if ($profile->is_enabled) {
+            $profile->enabled_at = now('Asia/Manila');
+            $profile->next_run_at = now('Asia/Manila')->startOfMinute()->addMinute()->addMinutes($profile->schedule_minutes ?: 5);
+        }
         $profile->created_by = $request->user()->user_id ?? null;
         $profile->updated_by = $request->user()->user_id ?? null;
         $profile->save();
@@ -99,11 +108,15 @@ class EdiController extends Controller
         foreach ($validated['fields'] as $field) {
             $profile->fields()->create($field);
         }
+        $this->saveTemplates($profile, $validated['templates'] ?? []);
+        $generatedSftp = $this->configureOwnSftp($profile, $request->user()->user_id ?? 0, $sftpUsers);
 
-        return response()->json(['success' => true, 'data' => $this->profilePayload($profile->fresh('fields'))], 201);
+        $payload = $this->profilePayload($profile->fresh(['fields', 'directions', 'client']));
+        if ($generatedSftp) $payload += $generatedSftp;
+        return response()->json(['success' => true, 'data' => $payload], 201);
     }
 
-    public function update(Request $request, EdiProfile $profile)
+    public function update(Request $request, EdiProfile $profile, SftpServerUserService $sftpUsers)
     {
         $this->ensureAdmin();
 
@@ -123,7 +136,7 @@ class EdiController extends Controller
             'line_ending' => ['required', Rule::in(['LF', 'CRLF'])],
             'record_terminator' => ['required', 'string', 'max:80'],
             'terminator_mode' => ['required', Rule::in(['once', 'per_record'])],
-            'destination_type' => ['required', Rule::in(['http', 'https', 'sftp', 'ftp', 'ftps', 'cache_csp', 'file', 'email', 'manual'])],
+            'destination_type' => ['required', Rule::in(['sftp', 'own_sftp', 'email'])],
             'destination_config' => ['nullable', 'array'],
             'credentials' => ['nullable', 'array'],
             'max_attempts' => ['required', 'integer', 'min:1', 'max:20'],
@@ -133,6 +146,14 @@ class EdiController extends Controller
             'fields.*.output_order' => ['required', 'integer', 'min:1'],
             'fields.*.transform' => ['nullable', 'string', 'max:40'],
             'fields.*.is_enabled' => ['required', 'boolean'],
+            'templates' => ['nullable', 'array'],
+            'templates.*.direction' => ['required', Rule::in(['IN', 'OUT'])],
+            'templates.*.file_type' => ['required', Rule::in(['EDI', 'TXT'])],
+            'templates.*.filename_pattern' => ['required', 'string', 'max:180'],
+            'templates.*.interchange_counter_prefix' => ['required', 'string', 'max:20'],
+            'templates.*.message_counter_prefix' => ['required', 'string', 'max:20'],
+            'templates.*.counter_padding' => ['required', 'integer', 'min:1', 'max:12'],
+            'templates.*.template_text' => ['nullable', 'string', 'max:100000'],
         ]);
         $validated['schedule_minutes'] = max(1, (int) round(((int) $validated['interval_seconds']) / 60));
         $validated['manual_enabled'] = true;
@@ -190,8 +211,12 @@ class EdiController extends Controller
         foreach ($validated['fields'] as $field) {
             $profile->fields()->create($field);
         }
+        $this->saveTemplates($profile, $validated['templates'] ?? []);
+        $generatedSftp = $this->configureOwnSftp($profile, $request->user()->user_id ?? 0, $sftpUsers);
 
-        return response()->json(['success' => true, 'data' => $this->profilePayload($profile->fresh(['fields', 'directions', 'client']))]);
+        $payload = $this->profilePayload($profile->fresh(['fields', 'directions', 'client']));
+        if ($generatedSftp) $payload += $generatedSftp;
+        return response()->json(['success' => true, 'data' => $payload]);
     }
 
     public function toggle(Request $request, EdiProfile $profile)
@@ -230,6 +255,19 @@ class EdiController extends Controller
             'success' => true,
             'data' => $this->profilePayload($profile->fresh(['fields', 'directions', 'client'])),
         ]);
+    }
+
+    public function destroy(EdiProfile $profile)
+    {
+        $this->ensureAdmin();
+        $page = DB::table('pages')->where('page', 'edi')->first('p_id');
+        $access = $page ? DB::table('pages_access')
+            ->where(['page_id' => $page->p_id, 'privilege' => auth()->user()?->priv_id])
+            ->value('acs_delete') : 0;
+        abort_unless((int) $access > 0, 403, 'You do not have delete permission for EDI profiles.');
+        $profile->delete();
+
+        return response()->json(['success' => true]);
     }
 
     public function dispatch(Request $request, EdiProfile $profile, EdiProfileDispatchService $dispatch)
@@ -376,16 +414,25 @@ class EdiController extends Controller
         return Storage::disk('local')->download($log->artifact_path, $log->filename);
     }
 
-    public function showCredentials(EdiProfile $profile)
+    public function showCredentials(EdiProfile $profile, SftpServerUserService $sftpUsers)
     {
         $this->ensureAdmin();
         $credentials = $this->decodedCredentials($profile->credentials);
+        if ($profile->destination_type === 'own_sftp' && $profile->client_id) {
+            $clientCode = DB::table('clients')->where('c_id', $profile->client_id)->value('client_code');
+            $sftpUser = $clientCode ? SftpServerUser::query()->where('client_code', strtolower((string) $clientCode))->first() : null;
+            if ($sftpUser) {
+                $credentials['username'] = $sftpUser->username;
+                $credentials['password'] = $sftpUsers->ensurePassword($sftpUser);
+            }
+        }
 
         return response()->json([
             'success' => true,
             'data' => [
                 'password' => $credentials['password'] ?? '',
                 'api_key' => $credentials['api_key'] ?? '',
+                'sender_password' => $credentials['sender_password'] ?? '',
             ],
         ]);
     }
@@ -401,8 +448,9 @@ class EdiController extends Controller
             'host' => $credentials['host'] ?? null,
             'port' => $credentials['port'] ?? null,
             'username' => $credentials['username'] ?? null,
-            'has_password' => ! empty($credentials['password']),
+            'has_password' => ! empty($credentials['password']) || ! empty($credentials['sender_password']),
             'has_api_key' => ! empty($credentials['api_key']),
+            'has_sender_password' => ! empty($credentials['sender_password']),
         ];
         $payload['credentials'] = [];
         $payload['directions'] = $profile->directions ?? [];
@@ -419,6 +467,47 @@ class EdiController extends Controller
         } catch (\Throwable) {
             return json_decode($value, true) ?: [];
         }
+    }
+
+    private function saveTemplates(EdiProfile $profile, array $templates): void
+    {
+        foreach ($templates as $template) {
+            $profile->directions()->updateOrCreate(
+                ['direction' => $template['direction']],
+                [
+                    'file_type' => $template['file_type'],
+                    'filename_pattern' => $template['filename_pattern'],
+                    'interchange_counter_prefix' => $template['interchange_counter_prefix'],
+                    'message_counter_prefix' => $template['message_counter_prefix'],
+                    'counter_padding' => $template['counter_padding'],
+                    'template_text' => $template['template_text'] ?? null,
+                ]
+            );
+        }
+    }
+
+    private function configureOwnSftp(EdiProfile $profile, int $createdBy, SftpServerUserService $sftpUsers): ?array
+    {
+        if ($profile->destination_type !== 'own_sftp') return null;
+        abort_unless($profile->client_id, 422, 'Select a client before choosing OWN SFTP.');
+        $clientCode = DB::table('clients')->where('c_id', $profile->client_id)->value('client_code');
+        abort_unless($clientCode, 422, 'The selected client does not have a client code.');
+        $result = $sftpUsers->createForClient((string) $clientCode, $createdBy);
+        $credentials = $this->decodedCredentials($profile->credentials);
+        $credentials['username'] = $result['user']->username;
+        $credentials['password'] = $result['password'];
+        $credentials['port'] = $credentials['port'] ?? $sftpUsers->port();
+        $profile->destination_config = array_merge($profile->destination_config ?? [], [
+            'client_code' => strtolower((string) $clientCode),
+            'remote_path' => '/',
+        ]);
+        $profile->credentials = Crypt::encryptString(json_encode($credentials));
+        $profile->save();
+        return [
+            'generated_sftp_username' => $result['user']->username,
+            'generated_sftp_password' => $result['password'],
+            'sftp_client_folder' => '/sftp/edi/'.strtolower((string) $clientCode),
+        ];
     }
 
     private function draftPath(string $token, string $extension = 'edi'): string
