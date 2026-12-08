@@ -20,9 +20,9 @@ class EdiDeliveryService
                 'destination' => 'manual',
                 'message' => 'Payload generated and saved for manual delivery.',
             ],
-            'file' => $this->toFile($config, $payload, $filename),
+            'file' => $this->toFile($profile, $config, $payload, $filename),
             'http', 'https', 'cache_csp' => $this->toHttp($profile, $config, $credentials, $payload, $filename),
-            'sftp', 'ftp', 'ftps' => $this->toFileTransfer($profile->destination_type, $config, $credentials, $payload, $filename),
+            'sftp', 'own_sftp', 'ftp', 'ftps' => $this->toFileTransfer($profile->destination_type === 'own_sftp' ? 'sftp' : $profile->destination_type, $config, $credentials, $payload, $filename),
             'email' => $this->toEmail($config, $credentials, $payload, $filename),
             default => throw new RuntimeException('Unsupported EDI destination: ' . $profile->destination_type),
         };
@@ -39,13 +39,19 @@ class EdiDeliveryService
         }
     }
 
-    private function toFile(array $config, string $payload, string $filename): array
+    private function toFile(EdiProfile $profile, array $config, string $payload, string $filename): array
     {
-        $directory = trim((string) ($config['path'] ?? 'edi/outbound'), '/');
-        $path = $directory . '/' . $filename;
-        Storage::disk('local')->put($path, $payload);
+        $clientCode = $profile->client?->client_code ?: ($config['client_code'] ?? 'unassigned');
+        $clientCode = strtolower((string) $clientCode);
+        if (! preg_match('/^[a-z0-9][a-z0-9_-]{0,79}$/', $clientCode)) {
+            throw new RuntimeException('EDI client code is not valid for an SFTP folder.');
+        }
+        // The client code is the only allowed directory. EDI files are placed
+        // directly in /sftp/edi/{client_code}; there is no outbound folder.
+        $path = $clientCode . '/' . basename($filename);
+        Storage::disk('edi_sftp')->put($path, $payload);
 
-        return ['destination' => 'file', 'path' => $path, 'message' => 'EDI file saved to the configured file destination.'];
+        return ['destination' => 'file', 'path' => $path, 'message' => 'EDI file saved to the SFTP client folder.'];
     }
 
     private function toHttp(EdiProfile $profile, array $config, array $credentials, string $payload, string $filename): array
@@ -176,16 +182,17 @@ class EdiDeliveryService
 
     private function toEmail(array $config, array $credentials, string $payload, string $filename): array
     {
-        $to = trim((string) ($config['to'] ?? ''));
+        $to = trim((string) ($config['receiver_emails'] ?? $config['to'] ?? ''));
         if ($to === '') {
             throw new RuntimeException('EDI email destination address is not configured.');
         }
 
-        \Illuminate\Support\Facades\Mail::raw($payload, function ($message) use ($config, $to, $filename) {
-            $message->to($to)
+        \Illuminate\Support\Facades\Mail::raw((string) ($config['content'] ?? '').$payload.(string) ($config['signature'] ?? ''), function ($message) use ($config, $to, $filename) {
+            $message->to(array_filter(array_map('trim', preg_split('/[,;]+/', $to))))
                 ->subject((string) ($config['subject'] ?? 'EDI Inventory Export'))
                 ->attachData($payload, $filename, ['mime' => 'text/plain']);
-            if (! empty($config['from'])) $message->from($config['from']);
+            if (! empty($config['cc_emails'])) $message->cc(array_filter(array_map('trim', preg_split('/[,;]+/', (string) $config['cc_emails']))));
+            if (! empty($config['sender_email'])) $message->from($config['sender_email'], (string) ($config['sender_name'] ?? ''));
         });
 
         return ['destination' => 'email', 'message' => 'EDI file sent by email.'];
