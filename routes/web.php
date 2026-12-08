@@ -37,6 +37,19 @@ Route::prefix('sftp/edi')->group(function () {
     });
 });
 
+// Production SFTP portal subdomain: https://sftp.<APP_URL host>/edi/login.
+// The legacy /sftp/edi/* URLs remain available for compatibility.
+$sftpPortalHost = 'sftp.'.(parse_url((string) config('app.url'), PHP_URL_HOST) ?: 'localhost');
+Route::domain($sftpPortalHost)->prefix('edi')->group(function () {
+    Route::get('/login', [SftpPortalController::class, 'login'])->name('sftp.subdomain.login');
+    Route::post('/login', [SftpPortalController::class, 'authenticate'])->name('sftp.subdomain.login.submit');
+    Route::post('/logout', [SftpPortalController::class, 'logout'])->name('sftp.subdomain.logout');
+    Route::middleware('sftp.portal')->group(function () {
+        Route::get('/{clientCode}', [SftpPortalController::class, 'index'])->where('clientCode', '[a-zA-Z0-9_-]+')->name('sftp.subdomain.portal');
+        Route::get('/{clientCode}/files/{filename}/download', [SftpPortalController::class, 'download'])->where(['clientCode' => '[a-zA-Z0-9_-]+', 'filename' => '[^/]+'])->name('sftp.subdomain.download');
+    });
+});
+
 // Public live queue display for yard monitors and drivers.
 Route::get('/queue', function () {
     return Inertia::render('Queue/Public');
