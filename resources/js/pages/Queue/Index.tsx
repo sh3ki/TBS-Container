@@ -926,11 +926,21 @@ export default function QueueIndex({
         const refresh = async () => {
             // Never overwrite the user's in-progress drag/reorder state with a
             // polling response from before the drop is committed.
-            if (activeGroup !== null) return;
+            if (activeGroup !== null || standbyStatusOpen || bulkStandbyOpen)
+                return;
             try {
-                const response = await axios.get('/api/queue/manage');
-                if (active && response.data.success)
-                    setQueue(response.data.data);
+                const [queueResponse, standbyResponse] = await Promise.all([
+                    axios.get('/api/queue/manage'),
+                    axios.get('/api/queue/standby-statuses'),
+                ]);
+                if (active && queueResponse.data.success)
+                    setQueue(queueResponse.data.data);
+                if (active && standbyResponse.data.success)
+                    setActiveStandbyRules(
+                        (standbyResponse.data.active_rules ?? []).map(
+                            (rule: StandbyRule) => ({ ...rule, is_active: true }),
+                        ),
+                    );
             } catch {
                 /* keep the last live state */
             }
@@ -941,7 +951,7 @@ export default function QueueIndex({
             active = false;
             window.clearInterval(timer);
         };
-    }, [activeGroup]);
+    }, [activeGroup, standbyStatusOpen, bulkStandbyOpen]);
     useEffect(() => {
         axios
             .get('/api/queue/standby-statuses')
@@ -1640,7 +1650,8 @@ export default function QueueIndex({
                             disabled={
                                 bulkStandbyPending ||
                                 !bulkStandbyId ||
-                                bulkWaitingEntries.length === 0
+                                (bulkWaitingEntries.length === 0 &&
+                                    bulkStandbyQuantity !== '0')
                             }
                             onClick={requestBulkStandby}
                             className="rounded-lg bg-yellow-500 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
