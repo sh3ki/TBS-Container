@@ -312,6 +312,15 @@ function QueueColumn({
                                   item.standby_code === entry.standby_code,
                           )
                         : -1;
+                const firstStandbyCodeExceptionIndex =
+                    entry.status === 'standby'
+                        ? list.findIndex(
+                              (item) =>
+                                  item.status === 'standby' &&
+                                  item.standby_code === entry.standby_code &&
+                                  item.is_exception === true,
+                          )
+                        : -1;
                 const canDragEntry =
                     canEdit &&
                     !isStandby &&
@@ -607,7 +616,9 @@ function QueueColumn({
                                     {entry.status === 'standby' &&
                                         (!plannerMode ||
                                             index ===
-                                                firstStandbyCodeIndex) && (
+                                                firstStandbyCodeIndex ||
+                                            index ===
+                                                firstStandbyCodeExceptionIndex) && (
                                             <button
                                                 type="button"
                                                 disabled={statusId === entry.id}
@@ -674,7 +685,22 @@ function QueueColumn({
                                                 Forfeit
                                             </button>
                                         )}
-                                    {plannerMode && entry.status === 'arrived' ? (
+                                    {!plannerMode ? (
+                                        <button
+                                            type="button"
+                                            disabled={servingId === entry.id}
+                                            onClick={(event) => {
+                                                event.stopPropagation();
+                                                onServe?.(entry);
+                                            }}
+                                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-600 disabled:opacity-60"
+                                        >
+                                            <Truck className="h-3.5 w-3.5 text-white" />
+                                            {servingId === entry.id
+                                                ? 'Serving...'
+                                                : 'Serve'}
+                                        </button>
+                                    ) : plannerMode && entry.status === 'arrived' ? (
                                         <button
                                             type="button"
                                             disabled={
@@ -694,22 +720,7 @@ function QueueColumn({
                                             <ScanBarcode className="h-3.5 w-3.5 text-white" />
                                             Manual
                                         </button>
-                                    ) : (
-                                        <button
-                                            type="button"
-                                            disabled={servingId === entry.id}
-                                            onClick={(event) => {
-                                                event.stopPropagation();
-                                                onServe?.(entry);
-                                            }}
-                                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-600 disabled:opacity-60"
-                                        >
-                                            <Truck className="h-3.5 w-3.5 text-white" />
-                                            {servingId === entry.id
-                                                ? 'Serving...'
-                                                : 'Serve'}
-                                        </button>
-                                    )}
+                                    ) : null}
                                 </div>
                             </div>
                         )}
