@@ -538,7 +538,24 @@ class GateinoutController extends Controller
                         ->orderBy('id')
                         ->lockForUpdate()
                         ->first();
+                $firstStandbyException = $entry->status === 'standby'
+                    ? DB::table('queue_entries')
+                        ->where('direction', $entry->direction)
+                        ->where('status', 'standby')
+                        ->where('standby_id', $entry->standby_id)
+                        ->where('is_exception', true)
+                        ->whereNull('completed_at')
+                        ->orderBy('waiting_number')
+                        ->orderBy('id')
+                        ->lockForUpdate()
+                        ->first()
+                    : null;
                 if ((bool) $entry->is_exception) {
+                    if ($entry->status === 'standby') {
+                        $isFirstStandby = $firstEligible && (int) $firstEligible->id === (int) $entry->id;
+                        $isFirstStandbyException = $firstStandbyException && (int) $firstStandbyException->id === (int) $entry->id;
+                        abort_unless($isFirstStandby || $isFirstStandbyException, 409, 'Only the first eligible truck can be called from Queue Planner.');
+                    } else {
                     $firstNormalWaiting = DB::table('queue_entries')
                         ->where('direction', $entry->direction)
                         ->where('status', 'waiting')
@@ -551,6 +568,7 @@ class GateinoutController extends Controller
                     $isFirstException = $firstEligible && (int) $firstEligible->id === (int) $entry->id;
                     $isFirstNormal = $firstNormalWaiting && (int) $firstNormalWaiting->id === (int) $entry->id;
                     abort_unless($isFirstException || $isFirstNormal, 409, 'Only the first eligible truck can be called from Queue Planner.');
+                    }
                 } else {
                     abort_unless($firstEligible && (int) $firstEligible->id === (int) $entry->id, 409, 'Only the first eligible truck can be called from Queue Planner.');
                 }
