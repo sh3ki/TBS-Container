@@ -300,7 +300,7 @@ class BookingSystemService
                 self::BOOKING_TIMEZONE,
             );
             $now = Carbon::now(self::BOOKING_TIMEZONE);
-            return $now->greaterThanOrEqualTo($bookingTime->copy()->subHour())
+            return $now->greaterThanOrEqualTo($bookingTime->copy()->subMinutes(75))
                 && $now->lessThan($bookingTime->copy()->addHours(2));
         } catch (BookingLookupException) {
             return false;
