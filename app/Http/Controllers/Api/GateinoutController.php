@@ -538,6 +538,18 @@ class GateinoutController extends Controller
                         ->orderBy('id')
                         ->lockForUpdate()
                         ->first();
+                $firstStandbyNormal = $entry->status === 'standby'
+                    ? DB::table('queue_entries')
+                        ->where('direction', $entry->direction)
+                        ->where('status', 'standby')
+                        ->where('standby_id', $entry->standby_id)
+                        ->where('is_exception', false)
+                        ->whereNull('completed_at')
+                        ->orderBy('waiting_number')
+                        ->orderBy('id')
+                        ->lockForUpdate()
+                        ->first()
+                    : null;
                 $firstStandbyException = $entry->status === 'standby'
                     ? DB::table('queue_entries')
                         ->where('direction', $entry->direction)
@@ -552,7 +564,7 @@ class GateinoutController extends Controller
                     : null;
                 if ((bool) $entry->is_exception) {
                     if ($entry->status === 'standby') {
-                        $isFirstStandby = $firstEligible && (int) $firstEligible->id === (int) $entry->id;
+                        $isFirstStandby = $firstStandbyNormal && (int) $firstStandbyNormal->id === (int) $entry->id;
                         $isFirstStandbyException = $firstStandbyException && (int) $firstStandbyException->id === (int) $entry->id;
                         abort_unless($isFirstStandby || $isFirstStandbyException, 409, 'Only the first eligible truck can be called from Queue Planner.');
                     } else {
