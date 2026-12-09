@@ -99,8 +99,9 @@ class EdiController extends Controller
             ? Crypt::encryptString(json_encode($validated['credentials']))
             : null;
         if ($profile->is_enabled) {
-            $profile->enabled_at = now('Asia/Manila');
-            $profile->next_run_at = now('Asia/Manila')->startOfMinute()->addMinute()->addMinutes($profile->schedule_minutes ?: 5);
+            $enabledAt = now('Asia/Manila');
+            $profile->enabled_at = $enabledAt;
+            $profile->next_run_at = $enabledAt->copy()->addSeconds((int) $validated['interval_seconds']);
         }
         $profile->created_by = $request->user()->user_id ?? null;
         $profile->updated_by = $request->user()->user_id ?? null;
@@ -196,11 +197,12 @@ class EdiController extends Controller
                 ? Crypt::encryptString(json_encode($existing))
                 : null;
         }
-        if ($profile->isDirty('is_enabled')) {
+        $scheduleChanged = $profile->isDirty('interval_seconds') || $profile->isDirty('schedule_minutes');
+        if ($profile->isDirty('is_enabled') || $scheduleChanged) {
             if ($profile->is_enabled) {
-                $origin = now('Asia/Manila')->startOfMinute()->addMinute();
-                $profile->enabled_at = $origin;
-                $profile->next_run_at = $origin->copy()->addMinutes($profile->schedule_minutes ?: 5);
+                $origin = now('Asia/Manila');
+                if ($profile->isDirty('is_enabled')) $profile->enabled_at = $origin;
+                $profile->next_run_at = $origin->copy()->addSeconds((int) $validated['interval_seconds']);
             } else {
                 $profile->next_run_at = null;
             }
