@@ -302,7 +302,7 @@ function QueueColumn({
                 const firstExceptionWaitingIndex = list.findIndex(
                     (item) =>
                         item.status === 'waiting' &&
-                        item.is_exception === true,
+                        Boolean(Number(item.is_exception)),
                 );
                 const firstStandbyCodeNormalIndex =
                     entry.status === 'standby'
@@ -310,7 +310,7 @@ function QueueColumn({
                               (item) =>
                                   item.status === 'standby' &&
                                   item.standby_code === entry.standby_code &&
-                                  item.is_exception !== true,
+                                  !Boolean(Number(item.is_exception)),
                           )
                         : -1;
                 const firstStandbyCodeExceptionIndex =
@@ -319,7 +319,7 @@ function QueueColumn({
                               (item) =>
                                   item.status === 'standby' &&
                                   item.standby_code === entry.standby_code &&
-                                  item.is_exception === true,
+                                  Boolean(Number(item.is_exception)),
                           )
                         : -1;
                 const canDragEntry =
