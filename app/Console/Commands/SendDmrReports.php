@@ -3,13 +3,13 @@
 namespace App\Console\Commands;
 
 use App\Http\Controllers\Api\ReportsController;
-use App\Services\SmtpMailerService;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class SendDmrReports extends Command
@@ -17,7 +17,7 @@ class SendDmrReports extends Command
     protected $signature = 'dmr:send {--force : Send immediately, ignoring configured time and day exceptions}';
     protected $description = 'Generate and send configured DMR reports for yesterday';
 
-    public function handle(SmtpMailerService $smtpMailer): int
+    public function handle(): int
     {
         $timezone = 'Asia/Manila';
         $now = Carbon::now($timezone);
@@ -75,7 +75,16 @@ class SendDmrReports extends Command
                 $html = $content . ($signature !== '' ? '<br><br>' . $signature : '');
                 $attachment = $this->exportDmr($reportDate, $clientId);
 
-                $mailer = $smtpMailer->build($senderEmail, $senderPassword, $senderName);
+                $mailer = Mail::build([
+                    'transport' => 'smtp',
+                    'host' => $settings->smtp_host,
+                    'port' => (int) $settings->smtp_port,
+                    'scheme' => $settings->smtp_encryption === 'ssl' ? 'smtps' : ($settings->smtp_encryption ?: null),
+                    'username' => $senderEmail,
+                    'password' => $senderPassword,
+                    'timeout' => 30,
+                    'from' => ['address' => $senderEmail, 'name' => $senderName],
+                ]);
                 $sentMessage = $mailer->send([], [], function ($message) use ($senderEmail, $senderName, $receivers, $cc, $subject, $html, $attachment): void {
                     $message->from($senderEmail, $senderName)->to($receivers)->subject($subject)->html($html)->attach($attachment['path'], ['as' => $attachment['name']]);
                     if ($cc) $message->cc($cc);
