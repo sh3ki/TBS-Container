@@ -197,12 +197,70 @@ class GateinoutController extends Controller
 
     public function getQueueStandbyStatuses()
     {
+        $rules = DB::table('queue_standby_rules')
+            ->where('is_active', true)
+            ->get(['standby_status_id', 'direction'])
+            ->map(fn ($rule) => [
+                'standby_status_id' => (int) $rule->standby_status_id,
+                'direction' => $rule->direction,
+            ])
+            ->values();
+
         return response()->json([
             'success' => true,
             'data' => DB::table('queue_standby_status')
                 ->orderBy('code')
                 ->get(['id', 'code', 'name', 'message']),
+            'active_rules' => $rules,
         ]);
+    }
+
+    public function updateQueueStandbyRules(Request $request)
+    {
+        $user = $request->user();
+        $canEdit = $user && DB::table('pages_access')
+            ->join('pages', 'pages_access.page_id', '=', 'pages.p_id')
+            ->whereIn('pages.page', ['queue-admin', 'queue-planner'])
+            ->where('pages_access.privilege', $user->priv_id)
+            ->where('pages_access.acs_edit', 1)
+            ->exists();
+        abort_unless($canEdit, 403);
+
+        $validated = $request->validate([
+            'rules' => ['required', 'array'],
+            'rules.*.standby_id' => ['required', 'integer', 'exists:queue_standby_status,id'],
+            'rules.*.direction' => ['required', 'in:IN,OUT'],
+            'rules.*.is_active' => ['required', 'boolean'],
+        ]);
+        $userId = $user->user_id ?? auth()->id();
+
+        DB::transaction(function () use ($validated, $request, $userId): void {
+            foreach ($validated['rules'] as $rule) {
+                $existing = DB::table('queue_standby_rules')
+                    ->where('standby_status_id', $rule['standby_id'])
+                    ->where('direction', $rule['direction'])
+                    ->lockForUpdate()
+                    ->first();
+                $newValue = (bool) $rule['is_active'];
+                $oldValue = (bool) ($existing?->is_active ?? false);
+                DB::table('queue_standby_rules')->updateOrInsert(
+                    ['standby_status_id' => $rule['standby_id'], 'direction' => $rule['direction']],
+                    ['is_active' => $newValue, 'updated_at' => now(), 'created_at' => $existing?->created_at ?? now()]
+                );
+                if ($oldValue !== $newValue) {
+                    $status = DB::table('queue_standby_status')->where('id', $rule['standby_id'])->first(['code', 'name']);
+                    DB::table('audit_logs')->insert([
+                        'action' => 'EDIT',
+                        'description' => sprintf('[QUEUE] Standby rule %s (%s) Direction: %s changed from %s to %s.', $status->code, $status->name, $rule['direction'], $oldValue ? 'ON' : 'OFF', $newValue ? 'ON' : 'OFF'),
+                        'user_id' => $userId,
+                        'date_added' => now(),
+                        'ip_address' => $request->ip(),
+                    ]);
+                }
+            }
+        });
+
+        return $this->getQueueStandbyStatuses();
     }
 
     public function reorderQueue(Request $request)
@@ -612,6 +670,10 @@ class GateinoutController extends Controller
             (int) $transition['entry']->id,
             (string) $transition['entry']->status,
         );
+        app(\App\Services\QueueNotificationService::class)->createForEntry(
+            (int) $transition['entry']->id,
+            (string) $transition['entry']->status,
+        );
 
         return response()->json(['success' => true, 'entry' => $transition['entry']]);
     }
@@ -660,9 +722,30 @@ class GateinoutController extends Controller
             $selected = (int) $validated['quantity'] === 0
                 ? $entries
                 : $entries->take((int) $validated['quantity']);
-            abort_unless($selected->isNotEmpty(), 409, 'No waiting queue entries found in the selected direction.');
+            abort_unless($selected->isNotEmpty() || (int) $validated['quantity'] === 0, 409, 'No waiting queue entries found in the selected direction.');
 
             $timestamp = now();
+            $isAll = (int) $validated['quantity'] === 0;
+            if ($isAll) {
+                $rule = DB::table('queue_standby_rules')
+                    ->where('standby_status_id', $validated['standby_id'])
+                    ->where('direction', $validated['direction'])
+                    ->lockForUpdate()
+                    ->first();
+                DB::table('queue_standby_rules')->updateOrInsert(
+                    ['standby_status_id' => $validated['standby_id'], 'direction' => $validated['direction']],
+                    ['is_active' => true, 'updated_at' => $timestamp, 'created_at' => $rule?->created_at ?? $timestamp]
+                );
+                if (!($rule?->is_active ?? false)) {
+                    DB::table('audit_logs')->insert([
+                        'action' => 'EDIT',
+                        'description' => sprintf('[QUEUE] Standby rule %s Direction: %s changed from OFF to ON.', $standbyCode, $validated['direction']),
+                        'user_id' => $user->user_id ?? auth()->id(),
+                        'date_added' => $timestamp,
+                        'ip_address' => $request->ip(),
+                    ]);
+                }
+            }
             foreach ($selected as $entry) {
                 DB::table('queue_entries')->where('id', $entry->id)->update([
                     'status' => 'standby',
@@ -695,6 +778,7 @@ class GateinoutController extends Controller
 
         foreach ($result['ids'] as $entryId) {
             try {
+                app(\App\Services\QueueNotificationService::class)->createForEntry($entryId, 'standby');
                 app(SmsService::class)->sendQueueStatusForEntry($entryId, 'standby');
             } catch (\Throwable $exception) {
                 Log::warning('Bulk standby SMS failed', [
@@ -705,6 +789,52 @@ class GateinoutController extends Controller
         }
 
         return response()->json(['success' => true, 'data' => $result]);
+    }
+
+    private function applyActiveStandbyToNewEntry(int $queueEntryId, int $userId): ?array
+    {
+        $transition = DB::transaction(function () use ($queueEntryId, $userId): ?array {
+            $entry = DB::table('queue_entries')->where('id', $queueEntryId)->lockForUpdate()->first();
+            if (!$entry || $entry->status !== 'waiting') return null;
+
+            $rule = DB::table('queue_standby_rules as rules')
+                ->join('queue_standby_status as statuses', 'statuses.id', '=', 'rules.standby_status_id')
+                ->where('rules.direction', $entry->direction)
+                ->where('rules.is_active', true)
+                ->orderBy('statuses.code')
+                ->get(['rules.standby_status_id', 'statuses.code'])
+                ->first(function ($candidate) use ($entry): bool {
+                    if (!in_array($candidate->code, ['S1', 'S2'], true)) return true;
+                    $size = DB::table('pre_inventory')
+                        ->leftJoin('container_size_type', 'container_size_type.s_id', '=', 'pre_inventory.size_type')
+                        ->where('pre_inventory.p_id', $entry->pre_inventory_id)
+                        ->value('container_size_type.size');
+                    return (string) $size === ($candidate->code === 'S1' ? '40' : '20');
+                });
+            if (!$rule) return null;
+
+            $timestamp = now();
+            DB::table('queue_entries')->where('id', $entry->id)->update([
+                'status' => 'standby',
+                'standby_id' => $rule->standby_status_id,
+                'standby_at' => $timestamp,
+                'updated_at' => $timestamp,
+            ]);
+            DB::table('audit_logs')->insert([
+                'action' => 'EDIT',
+                'description' => sprintf('[QUEUE] Change plate number "%s" status from waiting to standby. Standby code: "%s". Direction: %s.', $entry->plate_no, $rule->code, $entry->direction),
+                'user_id' => $userId,
+                'date_added' => $timestamp,
+                'ip_address' => request()->ip(),
+            ]);
+            return ['id' => (int) $entry->id, 'code' => $rule->code];
+        });
+
+        if ($transition) {
+            app(\App\Services\QueueNotificationService::class)->createForEntry($transition['id'], 'standby');
+            app(SmsService::class)->sendQueueStatusForEntry($transition['id'], 'standby');
+        }
+        return $transition;
     }
 
     private function addQueueEntry(string $plateNo, string $direction, ?array $booking = null, ?int $preInventoryId = null, bool $isException = false): int
@@ -1184,7 +1314,9 @@ class GateinoutController extends Controller
                 ]);
 
                 DB::commit();
+                app(\App\Services\QueueNotificationService::class)->createForEntry((int) $queueEntryId, 'waiting');
                 app(SmsService::class)->sendQueueStatusForEntry((int) $queueEntryId, 'waiting');
+                $this->applyActiveStandbyToNewEntry((int) $queueEntryId, (int) (auth()->user()->user_id ?? auth()->id() ?? 0));
             
                 return response()->json([
                     'message' => ['success', '<strong>Success!</strong> Pre-In has been added!']
@@ -1365,7 +1497,9 @@ class GateinoutController extends Controller
                 ]);
 
                 DB::commit();
+                app(\App\Services\QueueNotificationService::class)->createForEntry((int) $queueEntryId, 'waiting');
                 app(SmsService::class)->sendQueueStatusForEntry((int) $queueEntryId, 'waiting');
+                $this->applyActiveStandbyToNewEntry((int) $queueEntryId, (int) (auth()->user()->user_id ?? auth()->id() ?? 0));
             
                 return response()->json([
                     'message' => ['success', '<strong>Success!</strong> Pre-Out has been added!']
