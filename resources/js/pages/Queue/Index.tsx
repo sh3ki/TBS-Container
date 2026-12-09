@@ -304,12 +304,13 @@ function QueueColumn({
                         item.status === 'waiting' &&
                         item.is_exception === true,
                 );
-                const firstStandbyCodeIndex =
+                const firstStandbyCodeNormalIndex =
                     entry.status === 'standby'
                         ? list.findIndex(
                               (item) =>
                                   item.status === 'standby' &&
-                                  item.standby_code === entry.standby_code,
+                                  item.standby_code === entry.standby_code &&
+                                  item.is_exception !== true,
                           )
                         : -1;
                 const firstStandbyCodeExceptionIndex =
@@ -616,7 +617,7 @@ function QueueColumn({
                                     {entry.status === 'standby' &&
                                         (!plannerMode ||
                                             index ===
-                                                firstStandbyCodeIndex ||
+                                                firstStandbyCodeNormalIndex ||
                                             index ===
                                                 firstStandbyCodeExceptionIndex) && (
                                             <button
