@@ -87,6 +87,8 @@ Route::get('/queue/guard-accounts', [GateinoutController::class, 'getGuardAccoun
     ->middleware('auth');
 Route::get('/queue/standby-statuses', [GateinoutController::class, 'getQueueStandbyStatuses'])
     ->middleware('auth');
+Route::put('/queue/standby-rules', [GateinoutController::class, 'updateQueueStandbyRules'])
+    ->middleware('auth');
 Route::get('/queue/session', [QueueDisplayController::class, 'session']);
 Route::get('/queue/notifications', [QueueDisplayController::class, 'notifications']);
 Route::get('/queue/arrival-qr', [QueueDisplayController::class, 'arrivalQr']);
