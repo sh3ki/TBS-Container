@@ -78,6 +78,11 @@ interface StandbyStatus {
     name: string;
     message?: string | null;
 }
+interface StandbyRule {
+    standby_status_id: number;
+    direction: 'IN' | 'OUT';
+    is_active: boolean;
+}
 interface GuardAccount {
     user_id: number;
     username: string;
@@ -893,6 +898,10 @@ export default function QueueIndex({
     } | null>(null);
     const [statusId, setStatusId] = useState<number | null>(null);
     const [standbyStatuses, setStandbyStatuses] = useState<StandbyStatus[]>([]);
+    const [activeStandbyRules, setActiveStandbyRules] = useState<StandbyRule[]>([]);
+    const [standbyStatusOpen, setStandbyStatusOpen] = useState(false);
+    const [standbyStatusPending, setStandbyStatusPending] = useState(false);
+    const [standbyStatusChanged, setStandbyStatusChanged] = useState(false);
     const [standbySelection, setStandbySelection] = useState<QueueEntry | null>(
         null,
     );
@@ -939,6 +948,13 @@ export default function QueueIndex({
             .then((response) => {
                 if (response.data.success)
                     setStandbyStatuses(response.data.data ?? []);
+                if (response.data.success)
+                    setActiveStandbyRules(
+                        (response.data.active_rules ?? []).map((rule: StandbyRule) => ({
+                            ...rule,
+                            is_active: true,
+                        })),
+                    );
             })
             .catch(() => setStandbyStatuses([]));
     }, []);
@@ -1214,7 +1230,7 @@ export default function QueueIndex({
             error('Please select a standby reason.');
             return;
         }
-        if (bulkWaitingEntries.length === 0) {
+        if (bulkWaitingEntries.length === 0 && bulkStandbyQuantity !== '0') {
             error(`There are no waiting trucks in the selected direction.`);
             return;
         }
@@ -1252,11 +1268,57 @@ export default function QueueIndex({
             error('Please select a standby reason.');
             return;
         }
-        if (bulkWaitingEntries.length === 0) {
+        if (bulkWaitingEntries.length === 0 && bulkStandbyQuantity !== '0') {
             error('There are no waiting trucks in the selected direction.');
             return;
         }
         setBulkStandbyConfirmationOpen(true);
+    };
+    const openBulkStandbyFlow = async () => {
+        try {
+            const response = await axios.get('/api/queue/standby-statuses');
+            const activeRules = (response.data.active_rules ?? []).map(
+                (rule: StandbyRule) => ({ ...rule, is_active: true }),
+            );
+            setStandbyStatuses(response.data.data ?? []);
+            setActiveStandbyRules(activeRules);
+            setStandbyStatusChanged(false);
+            if (activeRules.length > 0) setStandbyStatusOpen(true);
+            else {
+                setBulkStandbyDirection('IN');
+                setBulkStandbyQuantity('0');
+                setBulkStandbyId('');
+                setBulkStandbyOpen(true);
+            }
+        } catch {
+            error('Unable to load standby status.');
+        }
+    };
+    const continueToBulkStandby = async () => {
+        setStandbyStatusPending(true);
+        try {
+            if (standbyStatusChanged) {
+                const response = await axios.put('/api/queue/standby-rules', {
+                    rules: activeStandbyRules,
+                });
+                setActiveStandbyRules(
+                    (response.data.active_rules ?? []).map((rule: StandbyRule) => ({
+                        ...rule,
+                        is_active: true,
+                    })),
+                );
+            }
+            setStandbyStatusOpen(false);
+            setStandbyStatusChanged(false);
+            setBulkStandbyDirection('IN');
+            setBulkStandbyQuantity('0');
+            setBulkStandbyId('');
+            setBulkStandbyOpen(true);
+        } catch (exception: any) {
+            error(exception?.response?.data?.message ?? 'Unable to save standby status.');
+        } finally {
+            setStandbyStatusPending(false);
+        }
     };
     const openEntryDetails = async (entry: QueueEntry) => {
         setSelectedEntry(entry);
@@ -1305,12 +1367,7 @@ export default function QueueIndex({
                         <div className="flex items-center gap-2">
                             <button
                                 type="button"
-                                onClick={() => {
-                                    setBulkStandbyDirection('IN');
-                                    setBulkStandbyQuantity('0');
-                                    setBulkStandbyId('');
-                                    setBulkStandbyOpen(true);
-                                }}
+                                onClick={openBulkStandbyFlow}
                                 className="inline-flex items-center gap-2 rounded-lg bg-yellow-500 px-5 py-3 text-base font-semibold text-white shadow-sm"
                             >
                                 <Pause className="h-5 w-5" /> Standby
@@ -1420,6 +1477,37 @@ export default function QueueIndex({
                     />
                 </div>
             </div>
+            <Dialog open={standbyStatusOpen} onOpenChange={(open) => !standbyStatusPending && setStandbyStatusOpen(open)}>
+                <DialogContent className="max-w-lg">
+                    <DialogHeader>
+                        <DialogTitle>Standby Status</DialogTitle>
+                    </DialogHeader>
+                    <div className="space-y-3 py-2">
+                        {activeStandbyRules.map((rule) => {
+                            const status = standbyStatuses.find((item) => item.id === rule.standby_status_id);
+                            return (
+                                <div key={`${rule.standby_status_id}-${rule.direction}`} className="flex items-center justify-between rounded-lg border p-4">
+                                    <div>
+                                        <p className="font-semibold text-gray-900">{status?.code} - {status?.name}</p>
+                                        <p className="text-sm text-gray-500">WAITING {rule.direction}</p>
+                                    </div>
+                                    <button type="button" disabled={standbyStatusPending} onClick={() => {
+                                        setActiveStandbyRules((current) => current.map((item) => item === rule ? { ...item, is_active: !item.is_active } : item));
+                                        setStandbyStatusChanged(true);
+                                    }} className={`rounded-full px-4 py-2 text-sm font-bold ${rule.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'}`}>
+                                        {rule.is_active ? 'ON' : 'OFF'}
+                                    </button>
+                                </div>
+                            );
+                        })}
+                    </div>
+                    <DialogFooter>
+                        <button type="button" disabled={standbyStatusPending} onClick={continueToBulkStandby} className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white">
+                            {standbyStatusPending ? 'Saving...' : standbyStatusChanged ? 'Save' : 'Next'}
+                        </button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
             <Dialog
                 open={bulkStandbyOpen}
                 onOpenChange={(open) => {
