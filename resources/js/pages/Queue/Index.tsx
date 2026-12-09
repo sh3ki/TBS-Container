@@ -1299,7 +1299,11 @@ export default function QueueIndex({
         try {
             if (standbyStatusChanged) {
                 const response = await axios.put('/api/queue/standby-rules', {
-                    rules: activeStandbyRules,
+                    rules: activeStandbyRules.map((rule) => ({
+                        standby_id: rule.standby_status_id,
+                        direction: rule.direction,
+                        is_active: rule.is_active,
+                    })),
                 });
                 setActiveStandbyRules(
                     (response.data.active_rules ?? []).map((rule: StandbyRule) => ({
@@ -1489,14 +1493,26 @@ export default function QueueIndex({
                                 <div key={`${rule.standby_status_id}-${rule.direction}`} className="flex items-center justify-between rounded-lg border p-4">
                                     <div>
                                         <p className="font-semibold text-gray-900">{status?.code} - {status?.name}</p>
-                                        <p className="text-sm text-gray-500">WAITING {rule.direction}</p>
+                                        <p className="text-sm font-semibold text-gray-500">WAITING {rule.direction}</p>
                                     </div>
-                                    <button type="button" disabled={standbyStatusPending} onClick={() => {
-                                        setActiveStandbyRules((current) => current.map((item) => item === rule ? { ...item, is_active: !item.is_active } : item));
-                                        setStandbyStatusChanged(true);
-                                    }} className={`rounded-full px-4 py-2 text-sm font-bold ${rule.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'}`}>
-                                        {rule.is_active ? 'ON' : 'OFF'}
-                                    </button>
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            disabled={standbyStatusPending}
+                                            onClick={() => {
+                                                setActiveStandbyRules((current) => current.map((item) => item === rule ? { ...item, is_active: !item.is_active } : item));
+                                                setStandbyStatusChanged(true);
+                                            }}
+                                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${rule.is_active ? 'bg-blue-500' : 'bg-gray-300'}`}
+                                            aria-label={`${status?.code ?? 'Standby'} ${rule.direction} ${rule.is_active ? 'ON' : 'OFF'}`}
+                                            aria-pressed={rule.is_active}
+                                        >
+                                            <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${rule.is_active ? 'translate-x-6' : 'translate-x-1'}`} />
+                                        </button>
+                                        <span className={`text-sm font-semibold ${rule.is_active ? 'text-blue-600' : 'text-gray-500'}`}>
+                                            {rule.is_active ? 'ON' : 'OFF'}
+                                        </span>
+                                    </div>
                                 </div>
                             );
                         })}
