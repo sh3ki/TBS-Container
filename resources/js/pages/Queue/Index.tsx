@@ -1372,9 +1372,16 @@ export default function QueueIndex({
                             <button
                                 type="button"
                                 onClick={openBulkStandbyFlow}
-                                className="inline-flex items-center gap-2 rounded-lg bg-yellow-500 px-5 py-3 text-base font-semibold text-white shadow-sm"
+                                className="relative inline-flex items-center gap-2 rounded-lg bg-yellow-500 px-5 py-3 text-base font-semibold text-white shadow-sm"
                             >
                                 <Pause className="h-5 w-5" /> Standby
+                                {activeStandbyRules.length > 0 && (
+                                    <span
+                                        className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white bg-red-500"
+                                        aria-label="Active standby status"
+                                        title="Active standby status"
+                                    />
+                                )}
                             </button>
                             <button
                                 type="button"
