@@ -29,6 +29,9 @@
     .queue-driver-notice {
         flex: 0 0 auto;
         width: 100%;
+        height: 140px;
+        max-height: 140px;
+        overflow-y: auto;
     }
 
     .queue-waiting-area,
@@ -64,6 +67,49 @@
         animation: queue-notification-shake 2s ease-in-out infinite;
     }
 
+    .queue-card-primary-content {
+        position: relative;
+        min-height: 3.75rem;
+        overflow: hidden;
+    }
+
+    .queue-card-face {
+        transition:
+            opacity 1s ease,
+            transform 1s ease;
+    }
+
+    .queue-card-face-plate-animated.queue-card-face-plate-status-active {
+        opacity: 0;
+        transform: translateX(-100%);
+    }
+
+    .queue-card-face-status {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        white-space: nowrap;
+        font-size: 1.5rem;
+        line-height: 1.25;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        opacity: 0;
+        transform: translateX(-100%);
+    }
+
+    .queue-card-face-status.queue-card-face-status-active {
+        opacity: 1;
+        transform: translateX(0);
+    }
+
+    @media (min-width: 640px) {
+        .queue-card-face-status {
+            font-size: 1.875rem;
+        }
+    }
+
     @keyframes queue-notification-shake {
         0%,
         50%,
@@ -89,6 +135,10 @@
         .queue-notification-shake {
             animation: none;
         }
+
+        .queue-card-face {
+            transition: none;
+        }
     }
 
     @media (max-width: 767px) {
@@ -107,8 +157,6 @@
 
         .queue-driver-notice {
             order: 3;
-            max-height: 240px;
-            overflow-y: auto;
         }
 
         .queue-video-container {
