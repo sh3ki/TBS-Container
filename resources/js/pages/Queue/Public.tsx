@@ -123,6 +123,7 @@ export default function QueuePublic() {
             <QueueDisplay
                 visiblePlateNo={authenticatedPlate}
                 showAll={fullAccess}
+                animateWaitingCards
                 showNotifications={!fullAccess}
                 showRulesModal={!fullAccess}
                 allowRulesDismiss={!fullAccess}
