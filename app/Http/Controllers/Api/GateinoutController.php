@@ -289,7 +289,7 @@ class GateinoutController extends Controller
             $queueStatuses = $plannerWaiting
                 ? ['calling']
                 : ($validated['status'] === 'waiting'
-                    ? ['waiting', 'calling', 'arrived', 'floating']
+                    ? ['waiting', 'standby', 'calling', 'arrived', 'floating']
                     : ['serving']);
             $query = DB::table('queue_entries')
                 ->whereIn('status', $queueStatuses)
