@@ -16,7 +16,6 @@ import {
     CheckCircle2,
     ChevronDown,
     ChevronUp,
-    CircleHelp,
     CircleX,
     Languages,
     List,
@@ -109,6 +108,25 @@ function queueSizeType(entry: QueueEntry): string {
     return `${size}${type}`;
 }
 
+function queueStatusLabel(entry: QueueEntry): string {
+    switch (entry.status) {
+        case 'calling':
+            return 'CALLING';
+        case 'floating':
+            return 'FLOATING';
+        case 'arrived':
+            return 'ARRIVED';
+        case 'standby':
+            return 'STANDBY';
+        case 'completed':
+            return 'COMPLETED';
+        case 'forfeited':
+            return 'FORFEITED';
+        default:
+            return 'WAITING';
+    }
+}
+
 const emptyQueue: QueueData = { waiting_in: [], waiting_out: [], serving: [] };
 
 function useClock() {
@@ -135,6 +153,8 @@ function QueuePanel({
     hideCount = false,
     disableScroll = false,
     compactServingHeight = false,
+    animateWaitingCards = false,
+    statusDisplayActive = false,
 }: {
     title: string;
     direction?: 'IN' | 'OUT';
@@ -150,6 +170,8 @@ function QueuePanel({
     hideCount?: boolean;
     disableScroll?: boolean;
     compactServingHeight?: boolean;
+    animateWaitingCards?: boolean;
+    statusDisplayActive?: boolean;
 }) {
     const serving = kind === 'serving';
     const servingInEntries = entries.filter(
@@ -276,6 +298,15 @@ function QueuePanel({
                                     ? 'queue-floating-pulse'
                                     : '';
                         const isFloating = entry.status === 'floating';
+                        const waitingStatusColor = isArrived
+                            ? '#7E22CE'
+                            : isStandby
+                              ? '#A16207'
+                              : isFloating
+                                ? '#C2410C'
+                                : activeStatus
+                                  ? '#1D4ED8'
+                                  : '#536170';
                         const isAuthenticatedPlate =
                             Boolean(visiblePlateNo) &&
                             normalizePlate(entry.plate_no) === visiblePlateNo;
@@ -381,56 +412,68 @@ function QueuePanel({
                                         ).padStart(2, '0')
                                     )}
                                 </div>
-                                <div className="min-w-0 flex-1">
-                                    <p
-                                        className={`${serving ? 'whitespace-nowrap' : 'break-all'} text-2xl leading-tight sm:text-3xl`}
-                                        style={{
-                                            fontWeight: 800,
-                                            letterSpacing: '0.04em',
-                                            color: serving
-                                                ? servingPlateTextColor()
-                                                : '#202a35',
-                                        }}
+                                <div className="queue-card-primary-content min-w-0 flex-1">
+                                    <div
+                                        className={`queue-card-face queue-card-face-plate ${animateWaitingCards ? 'queue-card-face-plate-animated' : ''} ${statusDisplayActive ? 'queue-card-face-plate-status-active' : ''}`}
                                     >
-                                        {entry.plate_no}
-                                    </p>
-                                    <p
-                                        className={`mt-1 flex items-center gap-2 text-xs sm:text-sm ${serving ? '' : isArrived ? 'text-purple-700' : isStandby ? 'text-yellow-700' : activeStatus ? 'text-blue-700' : 'text-[#68737b]'}`}
-                                        style={{
-                                            fontWeight: 700,
-                                            ...(serving
-                                                ? {
-                                                      color: servingAccentColors(
+                                        <p
+                                            className={`${serving ? 'whitespace-nowrap' : 'break-all'} text-2xl leading-tight sm:text-3xl`}
+                                            style={{
+                                                fontWeight: 800,
+                                                letterSpacing: '0.04em',
+                                                color: serving
+                                                    ? servingPlateTextColor()
+                                                    : '#202a35',
+                                            }}
+                                        >
+                                            {entry.plate_no}
+                                        </p>
+                                        <p
+                                            className={`mt-1 flex items-center gap-2 text-xs sm:text-sm ${serving ? '' : isArrived ? 'text-purple-700' : isStandby ? 'text-yellow-700' : activeStatus ? 'text-blue-700' : 'text-[#68737b]'}`}
+                                            style={{
+                                                fontWeight: 700,
+                                                ...(serving
+                                                    ? {
+                                                          color: servingAccentColors(
+                                                              entry.serving_at,
+                                                              now,
+                                                              greenServing,
+                                                          ).color,
+                                                      }
+                                                    : isArrived
+                                                      ? { color: '#7E22CE' }
+                                                      : isStandby || activeStatus
+                                                        ? { color: activeColor }
+                                                        : {}),
+                                            }}
+                                        >
+                                            {serving
+                                                ? greenServing
+                                                    ? 'NOW SERVING'
+                                                    : servingRuntime(
                                                           entry.serving_at,
                                                           now,
-                                                          greenServing,
-                                                      ).color,
-                                                  }
+                                                      )
                                                 : isArrived
-                                                  ? { color: '#7E22CE' }
+                                                  ? 'Arrived'
                                                   : isStandby || activeStatus
-                                                    ? { color: activeColor }
-                                                    : {}),
-                                        }}
-                                    >
-                                        {serving
-                                            ? greenServing
-                                                ? 'NOW SERVING'
-                                                : servingRuntime(
-                                                      entry.serving_at,
-                                                      now,
-                                                  )
-                                            : isArrived
-                                              ? 'Arrived'
-                                              : isStandby || activeStatus
-                                                ? `${activeQueueLabel(entry)} - ${activeQueueRuntime(entry, now)}`
-                                                : 'Waiting'}
-                                        {isStandby && entry.standby_code && (
-                                            <span className="rounded-md bg-yellow-100 px-2 py-0.5 text-[11px] font-black tracking-wide text-yellow-800">
-                                                {entry.standby_code}
-                                            </span>
-                                        )}
-                                    </p>
+                                                    ? `${activeQueueLabel(entry)} - ${activeQueueRuntime(entry, now)}`
+                                                    : 'Waiting'}
+                                            {isStandby && entry.standby_code && (
+                                                <span className="rounded-md bg-yellow-100 px-2 py-0.5 text-[11px] font-black tracking-wide text-yellow-800">
+                                                    {entry.standby_code}
+                                                </span>
+                                            )}
+                                        </p>
+                                    </div>
+                                    {animateWaitingCards && (
+                                        <div
+                                            className={`queue-card-face queue-card-face-status ${statusDisplayActive ? 'queue-card-face-status-active' : ''}`}
+                                            style={{ color: waitingStatusColor }}
+                                        >
+                                            {queueStatusLabel(entry)}
+                                        </div>
+                                    )}
                                 </div>
                                 <div className="flex shrink-0 items-center gap-2">
                                     {isAuthenticatedPlate && (
@@ -509,6 +552,7 @@ export default function QueueDisplay({
     interactive = false,
     disableWaitingPanelScroll = false,
     compactServingHeight = false,
+    animateWaitingCards = false,
     onSessionExpired,
 }: {
     greenServing?: boolean;
@@ -520,12 +564,14 @@ export default function QueueDisplay({
     interactive?: boolean;
     disableWaitingPanelScroll?: boolean;
     compactServingHeight?: boolean;
+    animateWaitingCards?: boolean;
     onSessionExpired?: () => void;
 } = {}) {
     const now = useClock();
     const [queue, setQueue] = useState<QueueData>(emptyQueue);
     const [servingCapacity, setServingCapacity] = useState(0);
     const [rulesOpen, setRulesOpen] = useState(showRulesModal);
+    const [statusDisplayActive, setStatusDisplayActive] = useState(false);
     const [tutorialStep, setTutorialStep] = useState<number | null>(null);
     const [tutorialTarget, setTutorialTarget] = useState<DOMRect | null>(null);
     const [isFirstWalkthrough, setIsFirstWalkthrough] = useState(true);
@@ -541,6 +587,29 @@ export default function QueueDisplay({
     );
     const rulesContentRef = useRef<HTMLDivElement | null>(null);
     const [rulesCanAcknowledge, setRulesCanAcknowledge] = useState(false);
+
+    useEffect(() => {
+        if (!animateWaitingCards) {
+            setStatusDisplayActive(false);
+            return;
+        }
+
+        let timer: number | undefined;
+        let showingStatus = false;
+
+        const scheduleNext = () => {
+            timer = window.setTimeout(() => {
+                showingStatus = !showingStatus;
+                setStatusDisplayActive(showingStatus);
+                scheduleNext();
+            }, showingStatus ? 3500 : 7500);
+        };
+
+        scheduleNext();
+        return () => {
+            if (timer !== undefined) window.clearTimeout(timer);
+        };
+    }, [animateWaitingCards]);
 
     useEffect(() => {
         if (!rulesOpen) {
@@ -1210,6 +1279,8 @@ export default function QueueDisplay({
                                     kind="waiting"
                                     now={now}
                                     greenServing={greenServing}
+                                    animateWaitingCards={animateWaitingCards}
+                                    statusDisplayActive={statusDisplayActive}
                                     disableScroll={disableWaitingPanelScroll}
                                     onEntryClick={
                                         interactive
@@ -1247,6 +1318,8 @@ export default function QueueDisplay({
                                     kind="waiting"
                                     now={now}
                                     greenServing={greenServing}
+                                    animateWaitingCards={animateWaitingCards}
+                                    statusDisplayActive={statusDisplayActive}
                                     disableScroll={disableWaitingPanelScroll}
                                     onEntryClick={
                                         interactive
@@ -1272,51 +1345,45 @@ export default function QueueDisplay({
                                 />
                             </div>
                             <aside
-                                className="queue-driver-notice flex shrink-0 items-start gap-3 rounded-xl border border-[#d8dde3] px-4 py-3 shadow-sm sm:px-5"
+                                className="queue-driver-notice flex shrink-0 rounded-xl border border-[#d8dde3] px-4 py-3 shadow-sm sm:px-5"
                                 style={{
                                     backgroundColor: '#FFFFFF',
                                     color: '#31393C',
                                 }}
                             >
-                                <CircleHelp className="mt-0.5 h-6 w-6 shrink-0 text-[#3E9AF4]" />
                                 <div className="min-w-0">
                                     <p
                                         className="text-sm font-semibold sm:text-lg"
                                         style={{ color: '#31393C' }}
                                     >
-                                        Rules for all trucks
+                                        Queue Status Guide
                                     </p>
-                                    <ol
-                                        className="mt-1 list-decimal space-y-0.5 pl-5 text-xs leading-relaxed sm:text-sm"
-                                        style={{ color: '#68737b' }}
-                                    >
-                                        <li>
-                                            You will be notified once your truck
-                                            is being called.
-                                        </li>
-                                        <li>
-                                            Once called, a{' '}
-                                            <strong>
-                                                30-minute grace period
-                                            </strong>{' '}
-                                            applies. Afterward, the truck will
-                                            be placed on <strong>FLOAT</strong>{' '}
-                                            to accommodate the next truck in
-                                            queue.
-                                        </li>
-                                        <li>
-                                            Upon arrival at the yard, present
-                                            your{' '}
-                                            <strong>QR Arrival Code</strong> to
-                                            TBS Personnel.
-                                        </li>
-                                        <li>
-                                            For trucks placed on{' '}
-                                            <strong>FLOAT</strong> status for
-                                            two (2) hours, the booking will be
-                                            forfeited.
-                                        </li>
-                                    </ol>
+                                    <div className="mt-2 grid grid-cols-3 gap-2 text-xs leading-tight sm:text-sm">
+                                        <div className="flex items-center gap-2 rounded-lg bg-[#f8f9fa] px-3 py-2">
+                                            <List className="h-5 w-5 shrink-0 text-[#536170]" strokeWidth={2.8} />
+                                            <div className="flex min-w-0 items-baseline gap-1 whitespace-nowrap"><p className="font-black text-[#536170]">WAITING</p><span className="truncate text-[11px] text-[#68737b]">In line; wait to be called</span></div>
+                                        </div>
+                                        <div className="flex items-center gap-2 rounded-lg bg-[#FEFCE8] px-3 py-2">
+                                            <Pause className="h-5 w-5 shrink-0 text-[#A16207]" strokeWidth={2.8} />
+                                            <div className="flex min-w-0 items-baseline gap-1 whitespace-nowrap"><p className="font-black text-[#A16207]">STAND BY</p><span className="truncate text-[11px] text-[#68737b]">Wait for instructions</span></div>
+                                        </div>
+                                        <div className="flex items-center gap-2 rounded-lg bg-[#EFF6FF] px-3 py-2">
+                                            <Megaphone className="h-5 w-5 shrink-0 text-[#1D4ED8]" strokeWidth={2.8} />
+                                            <div className="flex min-w-0 items-baseline gap-1 whitespace-nowrap"><p className="font-black text-[#1D4ED8]">CALLING</p><span className="truncate text-[11px] text-[#68737b]">Go to the yard; present QR</span></div>
+                                        </div>
+                                        <div className="flex items-center gap-2 rounded-lg bg-[#FFF7ED] px-3 py-2">
+                                            <RotateCwFadingClock className="h-5 w-5 shrink-0 text-[#C2410C]" strokeWidth={2.8} />
+                                            <div className="flex min-w-0 items-baseline gap-1 whitespace-nowrap"><p className="font-black text-[#C2410C]">FLOATING</p><span className="truncate text-[11px] text-[#68737b]">Go to the yard; present QR</span></div>
+                                        </div>
+                                        <div className="flex items-center gap-2 rounded-lg bg-[#FAF5FF] px-3 py-2">
+                                            <ScanQrCode className="h-5 w-5 shrink-0 text-[#7E22CE]" strokeWidth={2.8} />
+                                            <div className="flex min-w-0 items-baseline gap-1 whitespace-nowrap"><p className="font-black text-[#7E22CE]">ARRIVED</p><span className="truncate text-[11px] text-[#68737b]">Truck arrived; next to serve</span></div>
+                                        </div>
+                                        <div className="flex items-center gap-2 rounded-lg bg-[#ECFDF5] px-3 py-2">
+                                            <Truck className="h-5 w-5 shrink-0 text-[#047857]" strokeWidth={2.8} />
+                                            <div className="flex min-w-0 items-baseline gap-1 whitespace-nowrap"><p className="font-black text-[#047857]">SERVING</p><span className="truncate text-[11px] text-[#68737b]">Truck is being processed</span></div>
+                                        </div>
+                                    </div>
                                 </div>
                             </aside>
                         </div>
