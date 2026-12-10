@@ -322,10 +322,9 @@ function QueueColumn({
                                   Boolean(Number(item.is_exception)),
                           )
                         : -1;
-                const canDragEntry =
-                    canEdit &&
-                    !isStandby &&
-                    !plannerMode;
+                // Queue Admin can reorder every status shown in the waiting
+                // panel. Queue Planner keeps its calling-only drag behavior.
+                const canDragEntry = canEdit && !plannerMode;
                 const canDropEntry =
                     canDragEntry &&
                     (!plannerMode ||
