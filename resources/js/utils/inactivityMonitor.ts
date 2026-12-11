@@ -5,8 +5,8 @@
  * and automatically logs out the user after 10 minutes of inactivity.
  */
 
-const INACTIVITY_TIMEOUT = 10 * 60 * 1000; // 10 minutes in milliseconds
-const WARNING_TIMEOUT = 8 * 60 * 1000; // Show warning at 8 minutes
+const INACTIVITY_TIMEOUT = 30 * 60 * 1000; // 30 minutes in milliseconds
+const WARNING_TIMEOUT = 28 * 60 * 1000; // Show warning at 28 minutes
 const CHECK_INTERVAL = 60 * 1000; // Check every 1 minute
 
 let lastActivityTime = Date.now();
@@ -75,7 +75,7 @@ function showInactivityWarning() {
                 <h3 class="text-lg font-semibold text-gray-900">Inactivity Warning</h3>
             </div>
             <p class="text-gray-600 mb-6">
-                You have been inactive for 8 minutes. You will be automatically logged out in 2 minutes for security reasons.
+                You have been inactive for 28 minutes. You will be automatically logged out in 2 minutes for security reasons.
             </p>
             <div class="flex justify-end space-x-3">
                 <button id="inactivity-warning-continue" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 font-medium">
