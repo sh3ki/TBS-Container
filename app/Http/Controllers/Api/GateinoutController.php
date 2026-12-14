@@ -2172,7 +2172,7 @@ class GateinoutController extends Controller
                 'chasis' => 'required|string|max:50',
                 'contact_no' => 'required|string|max:30',
                 'bol' => 'required|string|max:255',
-                'remarks' => 'required|string|max:255'
+                'remarks' => 'required|string|max:60000'
                 ,'queue_confirmed' => 'sometimes|boolean'
             ]);
 
@@ -2401,7 +2401,7 @@ class GateinoutController extends Controller
                 'shipper' => 'required|string|max:75',
                 'booking_no' => 'required|string|max:100',
                 'seal_no' => 'required|string|max:100',
-                'remarks' => 'required|string|max:255',
+                'remarks' => 'required|string|max:60000',
                 'save_and_book' => 'required|string|in:YES_COUNT,YES_LIST,NO'
                 ,'queue_confirmed' => 'sometimes|boolean'
             ]);
